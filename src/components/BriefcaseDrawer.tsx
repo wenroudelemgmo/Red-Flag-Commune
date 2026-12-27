@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, CheckCircle2, Lock, Stamp, X } from 'lucide-react';
+import { BookOpen, CheckCircle2, Stamp, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import type { EvidenceCategory } from '../engine/types';
 import { RectStamp } from './RedSeal';
@@ -26,7 +26,7 @@ export const BriefcaseDrawer: React.FC = () => {
 
   if (!open) return null;
 
-  const cards = game.evidenceBag.filter((c) => c.category === activeTab);
+  const cards = game.evidenceBag.filter((c) => c.category === activeTab && c.unlocked);
   const canPresent =
     selectMode && game.phase === 'cadre_debate' && game.debate?.stage === 'cross_exam';
 
@@ -90,74 +90,64 @@ export const BriefcaseDrawer: React.FC = () => {
 
         {/* 档案底单列表 */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3 paper-surface">
-          {cards.map((card) => (
-            <div
-              key={card.id}
-              className={`rounded-sm border p-4 transition ${
-                card.unlocked
-                  ? 'bg-[#FCF8EC] border-[#8C7451] shadow-sm'
-                  : 'bg-[#E5DCC5]/65 border-dashed border-[#9A8B71] opacity-70'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-1.5 py-0.5 text-xs font-mono font-bold bg-[#1B365D] text-[#F4ECD8] rounded-sm">
-                      档号 {card.code}
-                    </span>
-                    <h3 className="font-bold text-base text-[#221A12]">{card.title}</h3>
+          {cards.length === 0 ? (
+            <div className="rounded-sm border border-dashed border-[#8C7451]/70 bg-[#FCF8EC]/80 px-5 py-10 text-center">
+              <p className="text-sm text-[#4A3F31] font-fangsong leading-relaxed">
+                眼下袋里尚未收存此类底单，往后办完复秤、丈量或走访后便会装进来。
+              </p>
+            </div>
+          ) : (
+            cards.map((card) => (
+              <div
+                key={card.id}
+                className="rounded-sm border p-4 transition bg-[#FCF8EC] border-[#8C7451] shadow-sm"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-1.5 py-0.5 text-xs font-mono font-bold bg-[#1B365D] text-[#F4ECD8] rounded-sm">
+                        档号 {card.code}
+                      </span>
+                      <h3 className="font-bold text-base text-[#221A12]">{card.title}</h3>
+                    </div>
+                    <div className="text-[11px] text-[#5C5243] mt-1 font-fangsong">
+                      日期：{card.acquiredDate} · 经手见证：{card.holder}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-[#5C5243] mt-1 font-fangsong">
-                    日期：{card.acquiredDate} · 经手见证：{card.holder}
-                  </div>
-                </div>
-                {card.unlocked ? (
                   <span className="text-[#2F6846] text-xs flex items-center gap-1 font-bold shrink-0">
                     <CheckCircle2 className="w-4 h-4" /> 已收存
                   </span>
-                ) : (
-                  <span className="text-[#7B6D57] text-xs flex items-center gap-1 shrink-0">
-                    <Lock className="w-3.5 h-3.5" /> 暂未立档
-                  </span>
+                </div>
+
+                <p className="mt-2.5 text-sm text-[#1B365D] font-medium leading-relaxed font-fangsong">
+                  {card.summary}
+                </p>
+                <ul className="mt-2 space-y-1 text-xs text-[#342C22] list-disc pl-5 font-fangsong">
+                  {card.details.map((line, i) => (
+                    <li key={i} className="leading-relaxed">
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2.5 px-2.5 py-1.5 bg-[#EFE6CE] border-l-2 border-[#8C7451] text-[11px] text-[#5C5243] font-kaiti">
+                  <strong>支书批注：</strong>
+                  {card.cannotProve}
+                </div>
+
+                {canPresent && (
+                  <div className="mt-3 flex justify-end">
+                    <button
+                      onClick={() => presentDebateEvidence(card.id)}
+                      className="btn-red-seal px-4 py-2 font-bold text-sm rounded-sm flex items-center gap-1.5 tracking-widest"
+                    >
+                      <Stamp className="w-4 h-4" />
+                      <span>拍出这份实据 · 据理力争！</span>
+                    </button>
+                  </div>
                 )}
               </div>
-
-              {card.unlocked ? (
-                <>
-                  <p className="mt-2.5 text-sm text-[#1B365D] font-medium leading-relaxed font-fangsong">
-                    {card.summary}
-                  </p>
-                  <ul className="mt-2 space-y-1 text-xs text-[#342C22] list-disc pl-5 font-fangsong">
-                    {card.details.map((line, i) => (
-                      <li key={i} className="leading-relaxed">
-                        {line}
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="mt-2.5 px-2.5 py-1.5 bg-[#EFE6CE] border-l-2 border-[#8C7451] text-[11px] text-[#5C5243] font-kaiti">
-                    <strong>支书批注：</strong>
-                    {card.cannotProve}
-                  </div>
-
-                  {canPresent && (
-                    <div className="mt-3 flex justify-end">
-                      <button
-                        onClick={() => presentDebateEvidence(card.id)}
-                        className="btn-red-seal px-4 py-2 font-bold text-sm rounded-sm flex items-center gap-1.5 tracking-widest"
-                      >
-                        <Stamp className="w-4 h-4" />
-                        <span>拍出这份实据 · 据理力争！</span>
-                      </button>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <p className="mt-2 text-xs text-[#6B5D47] font-fangsong">
-                  待相应农时走完复秤、丈量或走访后，将底单收入此袋。
-                </p>
-              )}
-            </div>
-          ))}
+            ))
+          )}
         </div>
       </div>
     </div>

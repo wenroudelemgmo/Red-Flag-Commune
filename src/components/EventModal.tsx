@@ -99,7 +99,7 @@ export const EventModal: React.FC = () => {
                     <img
                       src={eventFeedback.portrait}
                       alt={eventFeedback.speakerName}
-                      className="w-full h-full object-contain"
+                      className="pixel-art w-full h-full object-contain"
                     />
                     <div className="absolute bottom-0 inset-x-0 bg-[#231A12]/88 text-[#F5EDD9] text-center py-0.5 text-[11px] font-bold">
                       {eventFeedback.speakerName}
@@ -188,10 +188,7 @@ export const EventModal: React.FC = () => {
                   <img
                     src={ev.portrait}
                     alt={ev.speakerName}
-                    className="w-full h-full object-contain"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).style.display = 'none';
-                    }}
+                    className="pixel-art w-full h-full object-contain"
                   />
                   <div className="absolute bottom-0 inset-x-0 bg-[#231A12]/88 text-[#F5EDD9] text-center py-1 text-xs font-bold tracking-widest">
                     {ev.speakerName}

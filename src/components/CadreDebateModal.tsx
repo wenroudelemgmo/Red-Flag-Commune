@@ -10,11 +10,10 @@ import {
   Stamp,
 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
-import { DEBATE_1958_FINAL_DECISIONS, DEBATE_1958_INTRO } from '../data';
 import { RectStamp, RedSeal } from './RedSeal';
 
 /**
- * 1958年秋初·红旗人民公社筹备干部大会（逐句证言拆招与举证交锋）
+ * 历次干部大会（逐句证言拆招与举证交锋）
  * 严格遵循铁律 1、2、5：
  * - 复古双线信笺与连环画相框质感
  * - 绝不出现策划黑话或剧透标签，所有利害由开场多角色对话与现场对白自然呈现
@@ -32,7 +31,7 @@ export const CadreDebateModal: React.FC = () => {
 
   const brokenCount = debate.testimonies.filter((t) => t.broken).length;
   const currentT = debate.testimonies[debate.currentTestimonyIndex];
-  const canProceedToSign = brokenCount >= 4;
+  const canProceedToSign = brokenCount >= debate.minBrokenRequired;
 
   return (
     <div className="fixed inset-0 z-40 bg-[#120E0B]/92 flex items-center justify-center p-3">
@@ -52,7 +51,7 @@ export const CadreDebateModal: React.FC = () => {
           <div className="flex items-center gap-5 text-xs">
             <div className="w-40">
               <div className="flex justify-between text-[#D6CEB8] mb-1">
-                <span>公社信服程度</span>
+                <span>会场信服程度</span>
                 <strong className="font-mono text-[#AEE5BC]">{debate.persuasion}%</strong>
               </div>
               <div className="h-2.5 bg-[#0C1712] rounded-full overflow-hidden border border-[#F5F2E9]/25">
@@ -90,7 +89,7 @@ export const CadreDebateModal: React.FC = () => {
         {debate.stage === 'intro' && (
           <div className="flex-1 overflow-y-auto vintage-stationery p-6 flex flex-col justify-between">
             {(() => {
-              const line = DEBATE_1958_INTRO[debate.introStep] ?? DEBATE_1958_INTRO[0];
+              const line = debate.introLines[debate.introStep] ?? debate.introLines[0];
               return (
                 <>
                   <div className="flex flex-col md:flex-row items-center gap-6 my-auto">
@@ -98,7 +97,7 @@ export const CadreDebateModal: React.FC = () => {
                       <img
                         src={line.portrait}
                         alt={line.speakerName}
-                        className="w-full h-full object-contain"
+                        className="pixel-art w-full h-full object-contain"
                       />
                       <div className="absolute bottom-0 inset-x-0 bg-[#231A12]/88 text-[#F5EDD9] text-center py-1 text-xs font-bold">
                         {line.speakerName} · {line.speakerRole}
@@ -108,9 +107,9 @@ export const CadreDebateModal: React.FC = () => {
                     <div className="flex-1 space-y-4">
                       <div className="flex items-center justify-between pb-2 ledger-double-red">
                         <span className="text-xs font-bold tracking-widest text-[#B92B27]">
-                          礼堂发言（{debate.introStep + 1} / {DEBATE_1958_INTRO.length}）
+                          礼堂发言（{debate.introStep + 1} / {debate.introLines.length}）
                         </span>
-                        <RectStamp text="秋征定盘" />
+                        <RectStamp text="会议记录" />
                       </div>
                       <blockquote className="text-lg leading-relaxed text-[#221A12] font-fangsong bg-[#FCF8EC] p-5 rounded-sm border border-[#8C7451]/65 shadow-inner">
                         {line.text}
@@ -123,7 +122,7 @@ export const CadreDebateModal: React.FC = () => {
                       onClick={nextDebateIntro}
                       className="btn-red-seal px-6 py-2.5 font-bold text-sm tracking-widest rounded-sm"
                     >
-                      {debate.introStep + 1 < DEBATE_1958_INTRO.length
+                      {debate.introStep + 1 < debate.introLines.length
                         ? '继续听取发言 →'
                         : '走上发言席，逐句核对！'}
                     </button>
@@ -161,7 +160,7 @@ export const CadreDebateModal: React.FC = () => {
               </div>
 
               <div className="text-xs font-mono text-[#5C5243]">
-                已辨明 <strong>{brokenCount}/{debate.testimonies.length}</strong> 处
+                已辨明 <strong>{brokenCount}/{debate.testimonies.length}</strong> 处 · 须核明 {debate.minBrokenRequired} 处
               </div>
             </div>
 
@@ -188,7 +187,7 @@ export const CadreDebateModal: React.FC = () => {
                         : currentT.portraitDefault
                     }
                     alt={currentT.speakerName}
-                    className="w-full h-full object-contain transition-all duration-300"
+                    className="pixel-art w-full h-full object-contain"
                   />
                 </div>
 
@@ -202,7 +201,7 @@ export const CadreDebateModal: React.FC = () => {
                 <div className="bg-[#FCF8EC] border-2 border-[#5A3A22] rounded-sm p-4 relative shadow-inner">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-bold text-[#1B365D] tracking-wider">
-                      第 {debate.currentTestimonyIndex + 1} 段公社发言
+                      第 {debate.currentTestimonyIndex + 1} 段发言
                     </span>
                     <div className="flex items-center gap-1">
                       <button
@@ -250,7 +249,7 @@ export const CadreDebateModal: React.FC = () => {
                   )}
                 </div>
 
-                {debate.lastFeedback.type && (
+                {debate.lastFeedback.type && debate.lastFeedback.type !== 'press' && (
                   <div
                     className={`p-3.5 rounded-sm border-2 text-xs space-y-1.5 ${
                       debate.lastFeedback.type === 'hit'
@@ -339,52 +338,41 @@ export const CadreDebateModal: React.FC = () => {
             <div className="flex items-center justify-between pb-2 ledger-double-red">
               <div>
                 <h3 className="text-xl font-bold text-[#221A12]">
-                  1958 年秋 · 红旗生产大队估产与征购签字表
+                  {debate.title} · 签字表
                 </h3>
                 <p className="text-xs text-[#5C5243] mt-0.5 font-fangsong">
-                  你在台上已辨明 {brokenCount}/{debate.testimonies.length} 处关键实情，公社信服程度达到{' '}
-                  <strong>{debate.persuasion}%</strong>。请审慎斟酌眼下处境与明年春荒口粮，在下面落笔签字：
+                  已辨明 {brokenCount}/{debate.testimonies.length} 处实情，会场信服程度 <strong>{debate.persuasion}%</strong>。请代表大队落笔签字。
                 </p>
               </div>
-              <RedSeal orgEra="commune_brigade" size={66} />
+              <RedSeal orgEra={game.orgEra} size={66} />
             </div>
 
+            {currentT?.broken && debate.lastFeedback.type === 'hit' && (
+              <div className="flex gap-4 items-center text-sm">
+                <img className="pixel-art comic-portrait-frame w-24" src={currentT.portraitBroken} alt={currentT.speakerName}/>
+                <div><RectStamp text="据理力争" />{debate.lastFeedback.lines.map((line,i)=><p key={i}>{line}</p>)}</div>
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {DEBATE_1958_FINAL_DECISIONS.map((dec) => {
-                const lockedByPersuasion = Boolean(
-                  dec.persuasionRequired && debate.persuasion < dec.persuasionRequired,
-                );
+              {debate.finalDecisions.filter(dec => debate.persuasion >= (dec.persuasionRequired ?? 0)).map((dec) => {
                 return (
                   <button
                     key={dec.id}
-                    disabled={lockedByPersuasion}
                     onClick={() => finalizeDebateDecision(dec.id)}
-                    className={`text-left p-4 rounded-sm border-2 transition flex flex-col justify-between ${
-                      lockedByPersuasion
-                        ? 'bg-[#E2D9C4]/65 border-dashed border-[#9E917A] opacity-60 cursor-not-allowed'
-                        : 'btn-ink-ticket'
-                    }`}
+                    className="btn-ink-ticket text-left p-4 flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-base text-[#1B365D]">{dec.title}</span>
-                        {lockedByPersuasion && (
-                          <span className="text-[11px] px-2 py-0.5 bg-[#8F1E1B] text-white rounded-sm shrink-0">
-                            公社尚未松口
-                          </span>
-                        )}
                       </div>
                       <p className="mt-1.5 text-xs text-[#4A3F31] font-fangsong leading-relaxed">
                         {dec.subtitle}
-                      </p>
-                      <p className="mt-2 text-xs text-[#262019] font-fangsong leading-relaxed">
-                        {dec.immediateConsequence}
                       </p>
                     </div>
 
                     <div className="mt-3 pt-2 border-t border-[#8C7451]/35 flex justify-end">
                       <span className="text-xs font-bold text-[#B92B27] tracking-widest">
-                        {lockedByPersuasion ? '还需再辨明几处实情' : '以此案落笔签字 →'}
+                        以此案落笔签字 →
                       </span>
                     </div>
                   </button>

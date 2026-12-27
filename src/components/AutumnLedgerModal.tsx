@@ -17,7 +17,7 @@ import { audioManager } from '../utils/audioManager';
  * - 秋收决算阶段（game.phase === 'autumn_ledger'）：先平行核账（湿谷折干与犁耙账差），再硬顺序实物扣减与工分分值分配，盖章张榜
  * - 平时随时查阅：展示实时粮钱账目（现金四科目严格平账、口粮与种饲储备分账、四户群口粮可撑天数、卫生出勤）
  */
-export const AutumnLedgerModal: React.FC = () => {
+export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
   const game = useGameStore((s) => s.game);
   const ledgerModalOpen = useGameStore((s) => s.ledgerModalOpen);
   const setLedgerModalOpen = useGameStore((s) => s.setLedgerModalOpen);
@@ -33,6 +33,10 @@ export const AutumnLedgerModal: React.FC = () => {
       setPlan(getDefaultAutumnSettlementPlan(game));
     }
   }, [isSettlementMode, ledgerModalOpen]);
+
+  useEffect(() => {
+    if (isSettlementMode) setPlan(prev=>({...prev,taxAndQuotaPaidJin:getDefaultAutumnSettlementPlan(game).taxAndQuotaPaidJin}));
+  }, [game.yieldReportMode, isSettlementMode]);
 
   const report = useMemo(
     () => (isSettlementMode ? previewAutumnSettlement(game, plan) : null),
@@ -79,6 +83,8 @@ export const AutumnLedgerModal: React.FC = () => {
                 ? '✓ 收付平账'
                 : `差 ¥${Math.max(Math.abs(balanceCheck.diff), Math.abs(cashCheck.diff)).toFixed(2)}`}
             </div>
+            {isSettlementMode && game.year<=1959 && game.canteenPolicy!=='inactive' &&
+              <button className="btn-red-seal p-2 text-xs" onClick={openPolicies}>社务与政策</button>}
             {!isSettlementMode && (
               <button
                 onClick={() => setLedgerModalOpen(false)}
@@ -644,7 +650,7 @@ export const AutumnLedgerModal: React.FC = () => {
               <div className="flex items-center gap-3">
                 <RedSeal orgEra={game.orgEra} size={54} />
                 <div className="text-xs text-[#4A3F31] font-fangsong">
-                  老会计覃德全、保管员黄月珍、出纳罗安和已分别复核签字。落章张榜后，立即进入冬季生产安排。
+                  老会计覃德全、保管员黄月珍、出纳罗安和已分别复核签字。
                 </div>
               </div>
               <button

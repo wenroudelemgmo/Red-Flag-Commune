@@ -1,22 +1,34 @@
 import React from 'react';
 import { Award, CheckCircle2, RotateCcw, Save, Skull, Stamp } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
-import { DEBATE_1958_FINAL_DECISIONS } from '../data';
+import { requiredPolicy } from './EraPoliciesModal';
 import { verifyCashFundsBalance, verifySevenAccountsBalance } from '../engine';
 import { RedSeal, RectStamp } from './RedSeal';
 
 /** 季末结算简报（冬/春/夏末） */
-export const SeasonSummaryModal: React.FC = () => {
+export function CarryoverReport() {
+  const r = useGameStore(s=>s.game.yearCarryoverReport);
+  if (!r) return null;
+  const signed = (v:number) => (v>0?'+':'') + v.toFixed(2);
+  return <details open className="docket">
+    <summary className="cursor-pointer ink-text font-bold">年景结转清册　{r.fromYear} → {r.toYear}</summary>
+    <p>粮食 {signed(r.grainDelta)} 斤 · 现款 {signed(r.cashDelta)} 元 · 识字率 {signed(r.literacyDelta)} 个百分点</p>
+    {r.summaryLines.map((line,i)=><p key={i}>{line}</p>)}
+  </details>;
+}
+
+export const SeasonSummaryModal = ({openPolicies}:{openPolicies:()=>void}) => {
   const game = useGameStore((s) => s.game);
   const proceedSeasonSummary = useGameStore((s) => s.proceedSeasonSummary);
 
   if (game.phase !== 'season_summary' || !game.lastSeasonReport) return null;
 
   const r = game.lastSeasonReport;
+  const due = requiredPolicy(game);
 
   return (
     <div className="fixed inset-0 z-40 bg-black/68 flex items-center justify-center p-4">
-      <div className="vintage-stationery w-full max-w-2xl rounded-sm border-2 border-[#5A3A22] overflow-hidden">
+      <div className="vintage-stationery w-full max-w-2xl rounded-sm border-2 border-[#5A3A22] max-h-[92vh] overflow-y-auto">
         <div className="bg-[#1D3228] text-[#F5F2E9] px-5 py-3.5 flex items-center justify-between border-b-2 border-[#5A3A22]">
           <div>
             <div className="text-[11px] text-[#E6C97A] tracking-widest">{game.brigadeName}</div>
@@ -69,15 +81,17 @@ export const SeasonSummaryModal: React.FC = () => {
             ))}
           </div>
 
-          <div className="flex justify-end pt-2">
+          {due && <p className="font-bold text-red-900">《{due}》尚待签署，办妥后方可结转。</p>}
+          <div className="flex justify-end pt-2 sticky bottom-2">
             <button
-              onClick={proceedSeasonSummary}
+              onClick={due ? openPolicies : proceedSeasonSummary}
               className="btn-red-seal px-6 py-2.5 font-bold text-sm tracking-widest rounded-sm flex items-center gap-2"
             >
               <Stamp className="w-4 h-4" />
-              <span>召开下季社员代表大会 →</span>
+              <span>{due?'立刻办理此事':'结清本季，翻至下页 →'}</span>
             </button>
           </div>
+          <CarryoverReport/>
         </div>
       </div>
     </div>
@@ -92,7 +106,7 @@ export const MvpEpilogueModal: React.FC = () => {
 
   if (game.phase !== 'mvp_epilogue') return null;
 
-  const decision = DEBATE_1958_FINAL_DECISIONS.find(
+  const decision = game.debate?.finalDecisions.find(
     (d) => d.id === game.debate?.selectedDecisionId,
   );
   const balance = verifySevenAccountsBalance(game.accounts);

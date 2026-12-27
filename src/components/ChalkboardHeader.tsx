@@ -38,16 +38,10 @@ export const ChalkboardHeader: React.FC = () => {
   const toggleMute = useGameStore((s) => s.toggleMute);
   const saveToLocal = useGameStore((s) => s.saveToLocal);
 
-  const isPostSummerCommune = game.solarTermIndex >= 24;
-  const term = getSolarTerm(Math.min(game.solarTermIndex, 23));
-  const displayTitle = isPostSummerCommune
-    ? '1958年秋 · 秋分'
-    : `${term.year}年${SEASON_CN[game.season]} · ${term.name}`;
-  const displayDate = isPostSummerCommune
-    ? game.phase === 'commune_transition'
-      ? '1958年9月15日'
-      : '1958年9月22日'
-    : term.dateLabel;
+  const term = getSolarTerm(game.solarTermIndex);
+  const displayTitle = `${game.year}年${SEASON_CN[game.season]} · ${term.name}`;
+  const displayDate = game.phase==='commune_transition' ? game.communeTransition.transitionDate
+    : game.phase==='cadre_debate' ? game.debate?.dateLabel : term.dateLabel;
 
   const weatherInfo = WEATHER_CN[game.weatherState] ?? WEATHER_CN.clear;
   const termPct = Math.min(
@@ -70,11 +64,11 @@ export const ChalkboardHeader: React.FC = () => {
   const standardLabor = Math.round(game.population.fullLaborers + availableHalf * 0.6);
 
   // 现金科目严格分列：总现款 === 公积金 + 公益金 + 生产费 + 待分配现金
-  const acc = Math.round(game.accounts.publicAccumulationYuan);
-  const wel = Math.round(game.accounts.publicWelfareYuan);
-  const prod = Math.round(game.accounts.productionFeeFundYuan);
-  const pend = Math.round(game.accounts.pendingDistributionCashYuan ?? 0);
-  const totalCash = Math.round(game.accounts.cashYuan);
+  const acc = game.accounts.publicAccumulationYuan.toFixed(2);
+  const wel = game.accounts.publicWelfareYuan.toFixed(2);
+  const prod = game.accounts.productionFeeFundYuan.toFixed(2);
+  const pend = game.accounts.pendingDistributionCashYuan.toFixed(2);
+  const totalCash = game.accounts.cashYuan.toFixed(2);
 
   const isRunningPhase = game.phase === 'season_running';
 
@@ -91,7 +85,7 @@ export const ChalkboardHeader: React.FC = () => {
         <div className="flex items-center gap-3 min-w-[235px]">
           <div className="border-r border-[#F5F2E9]/20 pr-3">
             <div className="text-[10px] tracking-[0.16em] text-[#D7CEB6] leading-tight">
-              {game.provinceTitle}
+              {['第一幕','第二幕','第三幕','第四幕','终章'][game.act-1]} · {game.provinceTitle} · {{advanced_coop:'高级社',commune_brigade:'大队核算',team_accounting:'队为基础'}[game.orgEra]}
             </div>
             <div className="chalk-text text-sm sm:text-base font-bold tracking-wider leading-tight mt-0.5">
               {game.brigadeName}
@@ -103,7 +97,7 @@ export const ChalkboardHeader: React.FC = () => {
               <span className="chalk-text font-bold text-sm sm:text-[15px] tracking-wide">
                 {displayTitle}
               </span>
-              <span className="text-[11px] text-[#C8D4CA] font-mono hidden sm:inline">
+              <span className="text-[11px] text-[#C8D4CA] font-mono hidden 2xl:inline">
                 {displayDate}
               </span>
               <span
@@ -119,8 +113,9 @@ export const ChalkboardHeader: React.FC = () => {
                   style={{ width: `${termPct}%` }}
                 />
               </div>
-              <span className="text-[10px] text-[#B8C8BC] truncate max-w-[175px]">
-                {isPostSummerCommune ? '并社换章与公社秋征大会' : term.farmingCue}
+              <span className="text-[10px] text-[#B8C8BC] whitespace-nowrap shrink-0" title={term.farmingCue}>
+                {game.phase === 'assembly' ? '待大会定盘'
+                  : isRunningPhase ? (game.speed ? '各队出工' : '暂歇') : displayDate}
               </span>
             </div>
           </div>
@@ -157,23 +152,20 @@ export const ChalkboardHeader: React.FC = () => {
           >
             <div className="text-[10px] text-[#B5C6B9] leading-none">集体资金</div>
             <div className="chalk-text font-mono font-bold text-[13px] mt-0.5 flex items-baseline gap-1.5">
-              <span>¥{totalCash.toLocaleString()}</span>
-              <span className="text-[10px] font-normal text-[#C8D4CA]">
-                积{acc}·益{wel}·产{prod}
-                {pend > 0 ? `·待${pend}` : ''}
-              </span>
+              <span>¥{totalCash}</span>
+              {game.disposalAct5.welfareShutdownSigned.fiveGuarantee && <del className="text-stone-400">公益 0元</del>}
             </div>
           </div>
 
           {/* 劳力概览 */}
           <div
-            className="hidden xl:block px-2.5 py-1 rounded-sm bg-[#101F18] border border-[#E6C97A]/25"
+            className="px-2.5 py-1 rounded-sm bg-[#101F18] border border-[#E6C97A]/25"
             title={`全劳力 ${game.population.fullLaborers} 人 + 可用半劳力 ${availableHalf} 人（${lockedWomen} 名妇女被推磨看娃家务牵绊）= 折合标准劳力 ${standardLabor} 人`}
           >
             <div className="text-[10px] text-[#B5C6B9] leading-none">劳力概览</div>
             <div className="chalk-text font-mono font-bold text-[13px] mt-0.5">
               {standardLabor}工
-              <span className="text-[10px] font-normal text-[#C8D4CA] ml-1">
+              <span className="hidden 2xl:inline text-[10px] font-normal text-[#C8D4CA] ml-1">
                 (全{game.population.fullLaborers}/半{availableHalf})
               </span>
             </div>
@@ -181,10 +173,11 @@ export const ChalkboardHeader: React.FC = () => {
 
           {/* 民心与政情 */}
           <div className="flex items-center gap-2.5 px-2.5 py-1 rounded-sm bg-[#101F18] border border-[#E6C97A]/25">
-            <MetricCell label="民心" value={Math.round((game.morale + game.trust) / 2)} goodHigh />
+            <MetricCell label="干劲" value={Math.round(game.morale)} goodHigh />
+            <MetricCell label="信任" value={Math.round(game.trust)} goodHigh />
             <MetricCell label="疲劳" value={Math.round(game.population.fatigue)} goodHigh={false} />
             <MetricCell
-              label="风声"
+              label="风险"
               value={Math.round(game.politicalRisk)}
               goodHigh={false}
               dangerAt={65}

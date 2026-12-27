@@ -301,7 +301,7 @@ export const DEBATE_1958_FINAL_DECISIONS: DebateFinalDecision[] = [
   {
     id: 'staged_reweigh',
     title: '争取早晚造分期交售，承接公社开镰复秤',
-    subtitle: '凭桌上全套实据换取陆明德务实让步：早稻按实交售，晚稻开镰由公社派员现场共同过秤定数',
+    subtitle: '早稻按实交售，晚稻开镰请公社派员现场共同过秤定数。',
     immediateConsequence:
       '须抽调骨干与劳力承接两轮公社复秤、复丈与抽验，农忙时节更添操劳，也与首批奖励性化肥批条无缘。',
     longTermConsequence:
@@ -317,8 +317,8 @@ export const DEBATE_1958_FINAL_DECISIONS: DebateFinalDecision[] = [
   },
   {
     id: 'partial_inflate',
-    title: '迫于会场压力签报偏高指标，换取眼下物资批条',
-    subtitle: '顺着公社风向把晚稻估产抬高两成半，保住大队排位与首批化肥、新式农具奖售批条',
+    title: '按公社提出的高数签报',
+    subtitle: '把晚稻估产往上提两成半，另附一张分队估产表。',
     immediateConsequence:
       '当场赢得公社口头表扬、化肥试验配额与双铧犁批条，会场风声顿时缓和，免于被点名追责。',
     longTermConsequence:
@@ -352,6 +352,8 @@ export const DEBATE_1958_FINAL_DECISIONS: DebateFinalDecision[] = [
 export function createDebate1958Session(): DebateSessionState {
   return {
     id: 'debate_1958_autumn_commune',
+    debateKey:'debate_1958_leap', minBrokenRequired:4,
+    introLines:structuredClone(DEBATE_1958_INTRO), finalDecisions:structuredClone(DEBATE_1958_FINAL_DECISIONS),
     title: '红旗人民公社筹备干部大会：高指标与实账交锋',
     dateLabel: '1958年9月22日',
     location: '红旗人民公社筹备大礼堂',

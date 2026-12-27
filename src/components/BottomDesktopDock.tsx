@@ -1,12 +1,13 @@
 import React from 'react';
-import { BookOpen, FolderOpen, Hammer, Users } from 'lucide-react';
+import { BookOpen, FolderOpen, Hammer, Users, ScrollText } from 'lucide-react';
+import { hasPolicies, requiredPolicy } from './EraPoliciesModal';
 import { useGameStore } from '../store/gameStore';
 
 /**
  * 底部中央桌面主菜单（木纹+红绸底座 4 大拟物主按钮）
  * 1. 【社员代表大会】 2. 【集体大账本】 3. 【基建与供销】 4. 【支书档案袋】
  */
-export const BottomDesktopDock: React.FC = () => {
+export const BottomDesktopDock = ({openPolicies}:{openPolicies:()=>void}) => {
   const game = useGameStore((s) => s.game);
   const assemblyModalOpen = useGameStore((s) => s.assemblyModalOpen);
   const ledgerModalOpen = useGameStore((s) => s.ledgerModalOpen);
@@ -20,7 +21,7 @@ export const BottomDesktopDock: React.FC = () => {
   const setInfraSupplyModalOpen = useGameStore((s) => s.setInfraSupplyModalOpen);
   const setBriefcaseOpen = useGameStore((s) => s.setBriefcaseOpen);
 
-  if (game.phase === 'title' || game.phase === 'game_over' || game.phase === 'mvp_epilogue') {
+  if (!['assembly','season_running','autumn_ledger','cadre_debate'].includes(game.phase)) {
     return null;
   }
 
@@ -40,7 +41,10 @@ export const BottomDesktopDock: React.FC = () => {
         {/* 顶部红绸细边装饰条 */}
         <div className="absolute top-0 left-6 right-6 h-[3px] bg-gradient-to-r from-transparent via-[#B92B27] to-transparent opacity-90" />
 
-        <div className="grid grid-cols-4 gap-2 sm:gap-3">
+        <div className={`grid gap-2 sm:gap-3 ${hasPolicies(game)?'grid-cols-5':'grid-cols-4'}`}>
+          {hasPolicies(game) && <DockButton tutorialId="dock_policy" title="社务与政策" icon={<ScrollText size={20}/>}
+            subtitle={requiredPolicy(game) ?? '翻阅公文'} active={false} highlight={!!requiredPolicy(game)}
+            badgeText={requiredPolicy(game)?'待签':'社务'} accent="red" onClick={openPolicies}/>}
           {/* 1. 社员代表大会 */}
           <DockButton
             tutorialId="dock_assembly"
@@ -137,8 +141,9 @@ const DockButton: React.FC<DockButtonProps> = ({
   return (
     <button
       data-tutorial={tutorialId}
+      aria-label={title}
       onClick={onClick}
-      className={`relative min-w-[82px] sm:min-w-[144px] px-2.5 sm:px-3.5 py-2 rounded-sm border text-left transition-all flex items-center gap-2 sm:gap-2.5 select-none ${
+      className={`relative min-w-[82px] sm:min-w-[168px] px-2.5 sm:px-3.5 py-2 rounded-sm border text-left transition-all flex items-center gap-2 sm:gap-2.5 select-none ${
         active
           ? 'bg-[#FFF5DF] border-[#E6C97A] -translate-y-1 shadow-[0_6px_14px_rgba(0,0,0,0.45)]'
           : 'bg-gradient-to-b from-[#F6EDD9] to-[#E6D6B4] hover:from-[#FFF7E6] hover:to-[#EFE1C0] border-[#8A6B45] hover:-translate-y-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_0_#24140A]'
@@ -146,7 +151,7 @@ const DockButton: React.FC<DockButtonProps> = ({
     >
       {/* 红点/角标提醒 */}
       {badgeText && (
-        <span className="absolute -top-2 -right-1.5 px-1.5 py-0.5 rounded-sm bg-[#B92B27] text-[#FFF8EC] text-[10px] font-bold tracking-wider shadow border border-[#F5D6A8] animate-pulse">
+        <span className="absolute -top-2 right-1.5 px-1.5 py-0.5 rounded-sm bg-[#B92B27] text-[#FFF8EC] text-[10px] font-bold tracking-wider shadow border border-[#F5D6A8] animate-pulse">
           {badgeText}
         </span>
       )}
@@ -162,7 +167,7 @@ const DockButton: React.FC<DockButtonProps> = ({
       </div>
 
       <div className="min-w-0 hidden sm:block">
-        <div className="font-bold text-[13px] text-[#221A12] leading-tight tracking-wide truncate">
+        <div className="font-bold text-[13px] text-[#221A12] leading-tight tracking-wide whitespace-nowrap">
           {title}
         </div>
         <div className="text-[11px] text-[#63513B] leading-tight mt-0.5 truncate font-fangsong">

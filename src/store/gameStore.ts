@@ -1,4 +1,7 @@
 import { create } from 'zustand';
+import * as actions from '../engine/actions'
+import { restoreCampaignSave } from '../engine'
+type Bound<T> = T extends (s:GameState,...args:infer A)=>GameState ? (...args:A)=>void : never
 import type {
   AutumnSettlementPlan,
   DebateFinalDecision,
@@ -35,6 +38,21 @@ export interface UpgradeCelebration {
 }
 
 interface GameStoreState {
+  purchaseSupplyItem:Bound<typeof actions.purchaseSupplyItem>
+  setCanteenPolicy:Bound<typeof actions.setCanteenPolicy>
+  setYieldReportMode:Bound<typeof actions.setYieldReportMode>
+  executeSixtyArticlesReform:Bound<typeof actions.executeSixtyArticlesReform>
+  applyQuotaPatch:Bound<typeof actions.applyQuotaPatch>
+  tuneDazhaiReviewCycle:Bound<typeof actions.tuneDazhaiReviewCycle>
+  executeFourCleanupsAudit:Bound<typeof actions.executeFourCleanupsAudit>
+  holdZhugeliangMeeting:Bound<typeof actions.holdZhugeliangMeeting>
+  executeMassVerdict:Bound<typeof actions.executeMassVerdict>
+  advanceYouthAction:Bound<typeof actions.advanceYouthAction>
+  adoptDwarfCultivarAndBaseFert:Bound<typeof actions.adoptDwarfCultivarAndBaseFert>
+  executeAct5Cut1LandSplit:Bound<typeof actions.executeAct5Cut1LandSplit>
+  executeAct5Cut2FactoryDisposal:Bound<typeof actions.executeAct5Cut2FactoryDisposal>
+  executeAct5Cut3WelfareDirectives:Bound<typeof actions.executeAct5Cut3WelfareDirectives>
+  executeAct5Cut4FinalAssembly:Bound<typeof actions.executeAct5Cut4FinalAssembly>
   game: GameState;
   selectedNodeId: MapNodeId | null;
 
@@ -128,6 +146,21 @@ function countUnlockedEvidence(state: GameState): number {
 }
 
 export const useGameStore = create<GameStoreState>((set, get) => ({
+  purchaseSupplyItem:(...args)=>set(({game})=>({game:actions.purchaseSupplyItem(game,...args)})),
+  setCanteenPolicy:(...args)=>set(({game})=>({game:actions.setCanteenPolicy(game,...args)})),
+  setYieldReportMode:(...args)=>set(({game})=>({game:actions.setYieldReportMode(game,...args)})),
+  executeSixtyArticlesReform:(...args)=>set(({game})=>({game:actions.executeSixtyArticlesReform(game,...args)})),
+  applyQuotaPatch:(...args)=>set(({game})=>({game:actions.applyQuotaPatch(game,...args)})),
+  tuneDazhaiReviewCycle:(...args)=>set(({game})=>({game:actions.tuneDazhaiReviewCycle(game,...args)})),
+  executeFourCleanupsAudit:(...args)=>set(({game})=>({game:actions.executeFourCleanupsAudit(game,...args)})),
+  holdZhugeliangMeeting:(...args)=>set(({game})=>({game:actions.holdZhugeliangMeeting(game,...args)})),
+  executeMassVerdict:(...args)=>set(({game})=>({game:actions.executeMassVerdict(game,...args)})),
+  advanceYouthAction:(...args)=>set(({game})=>({game:actions.advanceYouthAction(game,...args)})),
+  adoptDwarfCultivarAndBaseFert:(...args)=>set(({game})=>({game:actions.adoptDwarfCultivarAndBaseFert(game,...args)})),
+  executeAct5Cut1LandSplit:(...args)=>set(({game})=>({game:actions.executeAct5Cut1LandSplit(game,...args)})),
+  executeAct5Cut2FactoryDisposal:(...args)=>set(({game})=>({game:actions.executeAct5Cut2FactoryDisposal(game,...args)})),
+  executeAct5Cut3WelfareDirectives:(...args)=>set(({game})=>({game:actions.executeAct5Cut3WelfareDirectives(game,...args)})),
+  executeAct5Cut4FinalAssembly:(...args)=>set(({game})=>({game:actions.executeAct5Cut4FinalAssembly(game,...args)})),
   game: createInitialGameState(),
   selectedNodeId: null,
 
@@ -205,8 +238,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     try {
       const raw = localStorage.getItem(SAVE_STORAGE_KEY);
       if (!raw) return false;
-      const parsed = JSON.parse(raw) as GameState;
+      const parsed = restoreCampaignSave(JSON.parse(raw));
       if (!parsed || !parsed.nodes || !parsed.accounts) return false;
+      audioManager.setMuted(Boolean(parsed.muted));
       audioManager.playSfx('paper_flip');
       set({
         game: parsed,
@@ -281,7 +315,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const newlyUnlocked = Math.max(0, countUnlockedEvidence(next) - prevUnlocked);
 
       if (celebration) {
-        audioManager.playSfx('stamp', 0.9);
+        audioManager.playSfx('bell');
       } else if (next.phase === 'event_modal' && prevPhase === 'season_running') {
         audioManager.playSfx('paper_flip', 0.9);
       } else if (next.phase === 'autumn_ledger' || next.phase === 'season_summary') {
@@ -317,7 +351,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const next = stepSolarTerm(game);
     const celebration = detectNewlyCompletedUpgrade(game, next);
     const newlyUnlocked = Math.max(0, countUnlockedEvidence(next) - prevUnlocked);
-    audioManager.playSfx(celebration ? 'stamp' : 'abacus', 0.85);
+    audioManager.playSfx(celebration ? 'bell' : 'abacus');
 
     const patch: Partial<GameStoreState> = {
       game: next,
@@ -426,6 +460,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   confirmAssemblyPlan: (plan, forceOverride = false) => {
     const { game, tutorialStep, tutorialDismissed } = get();
     const next = approveAssemblyPlan(game, plan, forceOverride);
+    if(next===game)return
     audioManager.playSfx('stamp', 1.0);
     if (forceOverride) {
       triggerShake(set);
@@ -516,22 +551,27 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   submitAutumnSettlement: (plan) => {
-    const next = executeAutumnSettlement(get().game, plan);
+    const prev=get().game
+    const next = executeAutumnSettlement(prev, plan);
+    if(next===prev)return
     audioManager.playSfx('stamp', 1.0);
     set({
       game: next,
       ledgerModalOpen: false,
-      assemblyModalOpen: true,
-      lastToast: '1957 年秋收大账已张榜公布，请主持冬季代表大会。',
+      assemblyModalOpen: next.phase==='assembly',
+      briefcaseUnreadCount:get().briefcaseUnreadCount+countUnlockedEvidence(next)-countUnlockedEvidence(prev),
+      lastToast: prev.year+'年秋收大账已张榜公布。',
     });
   },
 
   proceedSeasonSummary: () => {
     const next = continueFromSeasonSummary(get().game);
+    if(next===get().game)return
     audioManager.playSfx('paper_flip', 0.85);
     set({
       game: next,
-      assemblyModalOpen: true,
+      assemblyModalOpen: next.phase==='assembly',
+      briefcaseUnreadCount:get().briefcaseUnreadCount+countUnlockedEvidence(next)-countUnlockedEvidence(get().game),
     });
   },
 
@@ -570,8 +610,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   finalizeDebateDecision: (decisionId) => {
     const next = signDebateDecision(get().game, decisionId);
+    if(next===get().game)return
     audioManager.playSfx('stamp', 1.0);
     triggerShake(set);
-    set({ game: next });
+    set({ game: next,ledgerModalOpen:next.phase==='autumn_ledger' });
   },
 }));

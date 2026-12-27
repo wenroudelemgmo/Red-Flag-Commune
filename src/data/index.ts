@@ -10,3 +10,6 @@ export * from './evidenceCards';
 export * from './events';
 export * from './debate1958';
 export * from './tutorial';
+export * from './debatesAllActs'
+export * from './eventsActs2to5'
+export * from './act5Archive'

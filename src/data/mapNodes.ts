@@ -153,7 +153,7 @@ export const INITIAL_MAP_NODES: Record<MapNodeId, MapNodeState> = {
   },
   slot_education: {
     id: 'slot_education',
-    name: '夜校预留地',
+    name: '村南老槐坪',
     category: 'public_service',
     level: 0,
     maxLevel: 3,
@@ -173,7 +173,7 @@ export const INITIAL_MAP_NODES: Record<MapNodeId, MapNodeState> = {
   },
   slot_medical: {
     id: 'slot_medical',
-    name: '卫生室预留地',
+    name: '村东灰屋院',
     category: 'public_service',
     level: 0,
     maxLevel: 3,
@@ -193,7 +193,7 @@ export const INITIAL_MAP_NODES: Record<MapNodeId, MapNodeState> = {
   },
   slot_industry: {
     id: 'slot_industry',
-    name: '溪边水碓空坪',
+    name: '村西溪水口',
     category: 'industry',
     level: 0,
     maxLevel: 3,
@@ -213,7 +213,7 @@ export const INITIAL_MAP_NODES: Record<MapNodeId, MapNodeState> = {
   },
   slot_militia: {
     id: 'slot_militia',
-    name: '村东民兵操坪',
+    name: '村东山道口',
     category: 'militia',
     level: 0,
     maxLevel: 3,
@@ -349,7 +349,7 @@ export const NODE_UPGRADE_BLUEPRINTS: Record<MapNodeId, NodeUpgradeBlueprint[]> 
       targetLevel: 3,
       name: '水库配套小水电站',
       description: '借峡谷落差兴建小型水轮发电机组，点亮村舍夜校的电灯，还能带动电动碾米磨面与电力排灌。',
-      requiredEra: 2,
+      requiredEra: 3,
       requiredCashYuan: 3200,
       requiredLaborDays: 5000,
       valuationYuan: 8500,
@@ -373,7 +373,7 @@ export const NODE_UPGRADE_BLUEPRINTS: Record<MapNodeId, NodeUpgradeBlueprint[]> 
       targetLevel: 3,
       name: '跨沟石拱渡槽',
       description: '架设跨山涧石拱渡槽，把水顺着高线引上三队高坡梯田，省去绕沟渗水折损。',
-      requiredEra: 2,
+      requiredEra: 3,
       requiredCashYuan: 1200,
       requiredLaborDays: 3800,
       valuationYuan: 4500,
@@ -430,7 +430,7 @@ export const NODE_UPGRADE_BLUEPRINTS: Record<MapNodeId, NodeUpgradeBlueprint[]> 
       targetLevel: 3,
       name: '半耕半读农业中学',
       description: '开设农艺育种、乡村会计与机电基础课，早早为村里备下懂手艺的农机手、电工与农机修理骨干。',
-      requiredEra: 2,
+      requiredEra: 3,
       requiredCashYuan: 1450,
       requiredLaborDays: 2800,
       valuationYuan: 3900,
@@ -543,6 +543,18 @@ export const NODE_UPGRADE_BLUEPRINTS: Record<MapNodeId, NodeUpgradeBlueprint[]> 
     },
   ],
 };
+
+const buildingNames:Partial<Record<MapNodeId,string>>={
+  hq_granary:'hq_granary',water_reservoir:'reservoir',slot_education:'school',slot_medical:'clinic',
+  slot_industry:'industry',slot_militia:'militia'
+}
+for(const [node,name] of Object.entries(buildingNames)){
+  for(const b of NODE_UPGRADE_BLUEPRINTS[node as MapNodeId]){
+    const tier=name==='militia'?Math.min(2,b.targetLevel):b.targetLevel
+    b.assetImage='/assets/pixel/buildings/'+name+'_t'+tier+'.png'
+  }
+}
+NODE_UPGRADE_BLUEPRINTS.water_canal[1].assetImage='/assets/pixel/buildings/aqueduct_arch.png'
 
 export function getNextBlueprint(node: MapNodeState): NodeUpgradeBlueprint | null {
   const blueprints = NODE_UPGRADE_BLUEPRINTS[node.id];

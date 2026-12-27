@@ -118,7 +118,7 @@ export const TutorialOverlay: React.FC = () => {
                 <img
                   src={currentStep.portrait}
                   alt={currentStep.speakerName}
-                  className="w-full h-full object-contain"
+                  className="pixel-art w-full h-full object-contain"
                 />
                 <div className="absolute bottom-0 inset-x-0 bg-[#231A12]/90 text-[#F6EDD9] text-[11px] font-bold text-center py-0.5 tracking-widest">
                   {currentStep.speakerName}

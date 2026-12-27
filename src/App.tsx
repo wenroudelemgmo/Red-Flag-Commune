@@ -12,12 +12,16 @@ import { CommuneTransitionModal } from './components/CommuneTransitionModal';
 import { CadreDebateModal } from './components/CadreDebateModal';
 import { BriefcaseDrawer } from './components/BriefcaseDrawer';
 import { SupplyCatalogModal } from './components/SupplyCatalogModal';
+import { EraPoliciesModal, hasPolicies } from './components/EraPoliciesModal';
+import { Act5DisposalModal } from './components/Act5DisposalModal';
+import { FinalArchiveScreen } from './components/FinalArchiveScreen';
 import {
   GameOverModal,
   MvpEpilogueModal,
   SeasonSummaryModal,
 } from './components/SeasonSummaryAndEpilogue';
 import { RedSeal } from './components/RedSeal';
+import { audioManager } from './utils/audioManager';
 
 export const App: React.FC = () => {
   const game = useGameStore((s) => s.game);
@@ -29,10 +33,37 @@ export const App: React.FC = () => {
   const enterVillageOffice = useGameStore((s) => s.enterVillageOffice);
   const loadFromLocal = useGameStore((s) => s.loadFromLocal);
   const hasLocalSave = useGameStore((s) => s.hasLocalSave);
+  const [policies, setPolicies] = React.useState(false);
+  const openPolicies = () => { audioManager.playSfx('paper_flip'); setPolicies(true); };
+  const paused = useGameStore(s => s.infraSupplyModalOpen || s.assemblyModalOpen || s.ledgerModalOpen || s.briefcaseOpen) || policies;
+  useEffect(() => {
+    if (game.phase === 'game_over') setPolicies(false);
+    if (game.phase === 'cadre_debate') audioManager.playSfx('loudspeaker_bell');
+    if (game.phase === 'autumn_ledger') audioManager.playSfx('harvest_chime');
+  }, [game.phase]);
+
+  useEffect(() => {
+    const unlock = () => audioManager.unlock();
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+    return () => {
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+      audioManager.setAmbient('none');
+    };
+  }, []);
+
+  useEffect(() => {
+    audioManager.setMuted(game.muted);
+    const rain = game.weatherState === 'monsoon_rain' || game.weatherState === 'typhoon_gust';
+    audioManager.setAmbient(game.phase === 'title' ? 'none'
+      : game.phase === 'assembly' || game.phase === 'cadre_debate' ? 'meeting_murmur'
+      : game.phase === 'season_running' && rain ? 'rain_monsoon' : 'village_day');
+  }, [game.phase, game.weatherState, game.muted]);
 
   // 实时节气推进心跳
   useEffect(() => {
-    if (game.phase !== 'season_running' || game.speed === 0) return;
+    if (paused || game.phase !== 'season_running' || game.speed === 0) return;
     let last = performance.now();
     const timer = window.setInterval(() => {
       const now = performance.now();
@@ -41,12 +72,12 @@ export const App: React.FC = () => {
       tick(dt);
     }, 200);
     return () => window.clearInterval(timer);
-  }, [game.phase, game.speed, tick]);
+  }, [game.phase, game.speed, tick, paused]);
 
   // 空格键快捷暂停/继续
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && game.phase === 'season_running') {
+      if (!paused && e.code === 'Space' && game.phase === 'season_running') {
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
         e.preventDefault();
@@ -55,7 +86,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [game.phase, game.speed, setSpeed]);
+  }, [game.phase, game.speed, setSpeed, paused]);
 
   // 顶部轻提示自动淡出
   useEffect(() => {
@@ -79,7 +110,7 @@ export const App: React.FC = () => {
                 红旗公社：生产大队
               </h1>
               <div className="text-sm font-fangsong text-[#5C5243] mt-1.5 tracking-[0.2em]">
-                一九五七年秋（白露） · 接任党支部书记卷宗
+                一九五七年秋至一九八三年 · 生产大队党支部书记卷宗
               </div>
             </div>
 
@@ -89,7 +120,7 @@ export const App: React.FC = () => {
                   1957 年白露，你受乡党委委派，回到桂北这片群山环抱的<strong>红旗高级农业生产合作社</strong>担任党支部书记。全社四百八十户、两千四百口人，守着三千亩河谷水田、丘陵缓坡与陡峭高坡地。
                 </p>
                 <p className="indent-7">
-                  推开社部木门，桌上摆着七本草纸大账，院外是漏雨的泥砖粮仓、八十头耕牛和一渠年久渗漏的土水沟。晚稻正在孕穗抽穗，秋收、冬修、春旱、双抢，还有来年秋天公社大礼堂里那场绕不过去的估产交锋，全落在了你肩上。
+                  推开社部木门，桌上摆着七本草纸大账，院外是漏雨的泥砖粮仓、八十头耕牛和一渠年久渗漏的土水沟。晚稻正在孕穗抽穗，从秋收、冬修、春旱、双抢与公社大礼堂的估产交锋，到治水改土、社队兴厂与二十六年后的体制转轨，全落在了你肩上。
                 </p>
               </div>
 
@@ -141,7 +172,7 @@ export const App: React.FC = () => {
       <KarstSandboxMap />
 
       {/* 底部中央木纹红绸四大主菜单 */}
-      <BottomDesktopDock />
+      <BottomDesktopDock openPolicies={openPolicies} />
 
       {/* 开局 4 步交互式剧情新手引导 */}
       <TutorialOverlay />
@@ -150,17 +181,20 @@ export const App: React.FC = () => {
       <BriefcaseDrawer />
       <AssemblyModal />
       <EventModal />
-      <AutumnLedgerModal />
-      <SeasonSummaryModal />
+      <AutumnLedgerModal openPolicies={openPolicies}/>
+      <SeasonSummaryModal openPolicies={openPolicies}/>
       <CommuneTransitionModal />
       <CadreDebateModal />
       <SupplyCatalogModal />
+      {policies && hasPolicies(game) && game.phase !== 'game_over' && <EraPoliciesModal close={()=>setPolicies(false)}/>}
+      {game.phase === 'act5_disposal' && <Act5DisposalModal/>}
+      {game.phase === 'final_archive' && <FinalArchiveScreen/>}
       <MvpEpilogueModal />
       <GameOverModal />
 
-      {/* 顶部高对比度实底轻提示条 */}
+      {/* 顶部高对比度实底轻提示条（置于黑板报下方，绝不遮挡顶栏数值） */}
       {lastToast && (
-        <div className="fixed top-[74px] left-1/2 -translate-x-1/2 z-[60] px-4 py-2 bg-[#162820] text-[#F6F2E7] border border-[#E6C97A] rounded-sm shadow-xl text-xs font-bold tracking-wider">
+        <div role="status" className="pointer-events-none fixed top-[68px] left-1/2 -translate-x-1/2 z-[80] px-4 py-2 bg-[#162820] text-[#F6F2E7] border border-[#E6C97A] rounded-sm shadow-xl text-xs font-bold tracking-wider">
           {lastToast}
         </div>
       )}

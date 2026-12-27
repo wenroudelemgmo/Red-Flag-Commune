@@ -5,6 +5,12 @@
 import type { SupplyCatalogItem } from '../engine/types';
 
 export const SUPPLY_CATALOG: SupplyCatalogItem[] = [
+  {id:'sup_thresher',name:'机动脱粒机',category:'machinery',unlockEra:2,unlockYear:1964,priceYuan:760,
+    requiresPermit:false,lockReason:'到县农机站登记。',description:'双抢时把机子抬到晒坪，分班脱谷。'},
+  {id:'sup_cement',name:'农建水泥一吨',category:'tool',unlockEra:3,unlockYear:1971,priceYuan:180,
+    requiresPermit:true,lockReason:'凭农建指标提货。',description:'垫木架高存放，砌渠时凭领料单出库。'},
+  {id:'sup_bulk_fertilizer',name:'碳铵五吨',category:'fertilizer',unlockEra:3,unlockYear:1971,priceYuan:500,
+    requiresPermit:true,lockReason:'凭配肥单提货。',description:'分队开单，按亩过秤。'},
   // ==================== 传统铁木农具、返销粮与试验田物资 ====================
   {
     id: 'sup_iron_wood_tools',
@@ -90,7 +96,7 @@ export const SUPPLY_CATALOG: SupplyCatalogItem[] = [
     name: '电动碾米磨面机（铁辊米机 + 钢磨）',
     category: 'machinery',
     unlockEra: 2,
-    unlockYear: 1965,
+    unlockYear: 1964,
     priceYuan: 1320,
     requiresPermit: true,
     lockReason: '村里尚未架通农电网，眼下只能借溪水试办木水碓。',

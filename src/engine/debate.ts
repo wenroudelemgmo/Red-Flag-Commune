@@ -1,12 +1,12 @@
-import { DEBATE_1958_FINAL_DECISIONS, DEBATE_1958_INTRO } from '../data'
 import type { DebateFinalDecision, GameState } from './types'
 import { checkFailure } from './accounting'
 import { clamp } from './agronomy'
+import { enterTerm } from './campaignTimeline'
 
 export function advanceDebateIntro(state:GameState):GameState {
   if(state.phase!=='cadre_debate'||state.debate?.stage!=='intro') return state
   const s=structuredClone(state),d=s.debate!
-  if(d.introStep+1>=DEBATE_1958_INTRO.length) d.stage='cross_exam'
+  if(d.introStep+1>=d.introLines.length) d.stage='cross_exam'
   else d.introStep++
   return s
 }
@@ -43,9 +43,9 @@ export function presentEvidenceToTestimony(state:GameState,evidenceId:string):Ga
   return checkFailure(s)
 }
 export function signDebateDecision(state:GameState,decisionId:DebateFinalDecision['id']):GameState {
-  const choice=DEBATE_1958_FINAL_DECISIONS.find(c=>c.id===decisionId)
+  const choice=state.debate?.finalDecisions.find(c=>c.id===decisionId)
   const session=state.debate
-  if(state.phase!=='cadre_debate'||!choice||!session||session.testimonies.filter(t=>t.broken).length<4||
+  if(state.phase!=='cadre_debate'||!choice||!session||session.testimonies.filter(t=>t.broken).length<session.minBrokenRequired||
     session.persuasion<(choice.persuasionRequired??0)||session.selectedDecisionId) return state
   const s=structuredClone(state),d=s.debate!
   d.stage='completed'
@@ -56,6 +56,33 @@ export function signDebateDecision(state:GameState,decisionId:DebateFinalDecisio
   s.storyFlags.fertilizer_permit=choice.bonusFertilizerPermit
   s.storyFlags.over_quota_warning=choice.overQuotaWarning
   s.storyFlags.resale_frozen=decisionId==='unverified_defer'
-  s.phase='mvp_epilogue'
+  const p=s.machinery.permits
+  s.storyFlags[d.debateKey]=true
+  if(choice.bonusFertilizerPermit)p.fertilizer++
+  if(d.debateKey==='debate_1958_leap'){
+    s.storyFlags.plow_permit=choice.bonusFertilizerPermit
+    s.canteenPolicy='open_feast'
+    s.currentPlan.laborSystem='supply_wage'
+    enterTerm(s,s.solarTermIndex+1)
+    s.phase='season_running'
+    s.speed=1
+  }else{
+    if(d.debateKey==='debate_1967_spring_plow'){
+      s.storyFlags.spring_committee=decisionId==='truthful_hold'
+      if(!s.storyFlags.spring_committee)s.storyFlags.spring_delayed=true
+    }
+    if(d.debateKey==='debate_1964_sugarcane'){
+      s.storyFlags.reduce_cane=decisionId!=='truthful_hold'
+      if(!s.storyFlags.reduce_cane)p.pump++
+    }
+    if(d.debateKey==='debate_1974_mechanization'&&decisionId==='truthful_hold'){
+      p.tractor+=3;p.cement+=3;p.pump+=2;p.electricMill++;p.fertilizer+=4
+    }
+    if(d.debateKey==='debate_1974_mechanization'){
+      enterTerm(s,s.solarTermIndex+1)
+      s.phase='season_running'
+      s.speed=1
+    }else s.phase=s.season==='autumn'?'autumn_ledger':'season_summary'
+  }
   return checkFailure(s)
 }

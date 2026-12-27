@@ -4,6 +4,7 @@
  */
 
 import type { SolarTermInfo } from '../engine/types';
+import { solarDays } from './solarDates'
 
 export const MVP_SOLAR_TERMS: SolarTermInfo[] = [
   // ==================== 1957 年秋（季序 0..5） ====================
@@ -304,6 +305,18 @@ export const MVP_SOLAR_TERMS: SolarTermInfo[] = [
 ];
 
 export function getSolarTerm(index: number): SolarTermInfo {
-  const safeIndex = Math.max(0, Math.min(MVP_SOLAR_TERMS.length - 1, Math.floor(index)));
-  return MVP_SOLAR_TERMS[safeIndex];
+  const i=Math.floor(index)
+  const local=((i%24)+24)%24
+  const template=MVP_SOLAR_TERMS[local]
+  const year=template.year+Math.floor(i/24)
+  const day=solarDays[year]?.[2*(template.month-1)+local%2]
+  if(!day) throw new RangeError('节气超出历表')
+  const farmingCue=local===14&&year!==1958?'浸种催芽，查看坡地墒情。':template.farmingCue
+  return {...template,index:i,year,day,farmingCue,dateLabel:year+'年'+template.month+'月'+day+'日'}
+}
+
+// 冬季以立冬所在年命名，小寒和大寒落在次年一月。
+export function getSolarTermForYearSeason(year:number, season:SolarTermInfo['season'], seasonStep:number) {
+  if(!Number.isInteger(seasonStep)||seasonStep<0||seasonStep>5) throw new RangeError('每季六个节气')
+  return getSolarTerm((year-1957)*24+({spring:-12,summer:-6,autumn:0,winter:6}[season])+seasonStep)
 }

@@ -316,3 +316,60 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(185, 43, 39, 0.65);
 }
+
+.pixel-art { image-rendering: pixelated; image-rendering: crisp-edges; object-fit: contain; }
+.comic-portrait-frame {
+  border: 4px double #281E24;
+  border-radius: 0;
+  background: #f6e8c7 url('/assets/ui/paper_ledger_tile.png');
+  box-shadow: 2px 3px 0 #432c2033;
+}
+.comic-portrait-frame:has(> .pixel-art + div.absolute) {
+  display: grid;
+  grid-template-rows: minmax(0,1fr) auto;
+  grid-template-columns: 100%;
+  height: auto;
+}
+.comic-portrait-frame > .pixel-art + div.absolute { position: static; background: #281E24; }
+.comic-portrait-frame > .pixel-art { height:auto; aspect-ratio:1; }
+.folio-backdrop {
+  position: fixed; inset:0; z-index:55; background:#20170db0;
+  display:grid; place-items:center; padding:12px; color:#30221b;
+}
+.folio {
+  width:min(800px, 95vw); max-height:94dvh; border:4px double #583824;
+  box-shadow:5px 5px #bda67e, 8px 8px #694227, 0 20px 60px #180e08ad;
+  overflow:auto;
+}
+.folio > header {
+  position:sticky; top:0; z-index:2; padding:12px 22px; background:#92251e;
+  color:#fff4da; display:flex; justify-content:space-between; align-items:center;
+  gap:10px; border-bottom:5px double #ebc39a;
+}
+.folio header button { border:1px solid; padding:5px 10px; flex:none; font-size:13px; }
+.folio header h2 { font-size:clamp(17px,2vw,23px); letter-spacing:.1em; font-weight:bold; }
+.folio-body { padding:clamp(12px,2vw,26px); display:grid; gap:18px; font-size:14px; line-height:1.7; }
+.docket {
+  background:#fff9e9d9; border:1px solid #aa926b; border-left:4px solid #8e3024;
+  padding:14px; font-size:14px; line-height:1.65; box-shadow:1px 2px #52341e22;
+}
+.docket > * + * { margin-top:12px; }
+.docket h3 { font-weight:bold; color:#81251e; border-bottom:3px double #bd8b6b; padding-bottom:5px; font-size:16px; }
+.choices,.witness { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.witness p { flex:1; font:18px/1.7 KaiTi, STKaiti, serif; }
+.choices button {
+  background:#f6ecd1; color:#23384a; border:1px solid #957654; box-shadow:0 2px #705135;
+  padding:7px 12px; font-weight:bold; font-size:14px;
+}
+.choices button:hover:enabled, .choices button[aria-pressed=true] { color:#fff4dd; background:#97291e; border-color:#712216; }
+.docket button:disabled:not([aria-pressed=true]) { opacity:.55; filter:grayscale(.8); cursor:default; }
+.archive { background:radial-gradient(ellipse,#58412b,#1e1511); }
+.archive .folio { width:min(990px,95vw); }
+@media (max-width: 900px) {
+  .wood-desk-dock button[data-tutorial] { min-width:0; padding:5px; flex-direction:column; gap:3px; }
+  nav[aria-label="大队桌面主菜单"] { width:96vw; }
+  .wood-desk-dock button[data-tutorial] > div { max-width:100%; }
+  [data-tutorial="chalkboard"] .chalkboard-surface { gap:5px; padding:5px; justify-content:center; }
+  [data-tutorial="chalkboard"] .chalkboard-surface > div { flex-wrap:wrap; justify-content:center; gap:4px; }
+  .folio-body { grid-template-columns:minmax(0,1fr); }
+}

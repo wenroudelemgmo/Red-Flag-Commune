@@ -60,6 +60,10 @@ export function calculateEffectiveLaborCapacity(pop:PopulationState, plan:Season
   return {totalDailyUnits,availableFarmUnits,shortageRatio:clamp(1-availableFarmUnits/demand,1),womenFreedCount}
 }
 
+export function reviewQuality(s:GameState){
+  const rank=['half_month','monthly','quarterly','yearly'].indexOf(s.dazhaiCycle)
+  return s.trust>=70+rank*5&&s.cadreTrack.cadreFieldLaborDaysThisSeason>0?1.04+rank*.02:.87-rank*.04
+}
 export function fieldWork(s:GameState,p:SeasonalLaborPlan,rush:boolean) {
   const plan=normalized(p)
   // [设] 林副业、加工和夜校在副业班中分别占六、三、一成。
@@ -71,7 +75,14 @@ export function fieldWork(s:GameState,p:SeasonalLaborPlan,rush:boolean) {
   const cap=calculateEffectiveLaborCapacity(s.population,plan,rush)
   const demand=s.season==='winter'?200:rush?750:500
   const draft=.8+.2*s.livestock.oxenHealthy/Math.max(1,s.livestock.oxenTotal)
-  return {...cap,plan,completion:clamp(cap.availableFarmUnits*draft*(.85+.002*s.morale)/demand,1.3)}
+  const m=s.machinery
+  const tools=Math.min(.32,.012*m.improvedPlows+.02*m.waterwheels+.04*m.dieselPumps+
+    (s.disposalAct5.landSplitSigned?0:.12*m.handTractors)+(rush?.06*m.threshers:0))
+  const route=p.laborSystem==='quota'?1.02+.04*Number(s.quotaPatches.includes('trial_work'))+
+    .04*Number(s.quotaPatches.includes('quality_inspection')):p.laborSystem==='dazhai'?reviewQuality(s):1
+  const availableFarmUnits=(cap.availableFarmUnits+s.youth.count*(s.youth.transformed?0:.3)*plan.farmingRatio/100)*(1+tools)*route*
+    (s.zhugeliangMeetingHeldThisSeason?1.18:1)
+  return {...cap,availableFarmUnits,plan,completion:clamp(availableFarmUnits*draft*(.85+.002*s.morale)/demand,1.3)}
 }
 
 export function forecast(s:GameState,p:SeasonalLaborPlan,completion:number) {
@@ -84,14 +95,20 @@ export function forecast(s:GameState,p:SeasonalLaborPlan,completion:number) {
     const crop=p.teamCropFocus[id]
     const soil=.86+.002*field.soilFertility
     const factor=(crop==='double_rice'?.62+.42*coverage:.94+.1*coverage)*soil
+    const agronomy=(s.privatePlotsRestored?1.08:1)*(1+.04*(field.level-1)+.04*coverage)
+      *(s.highYield.dwarfCultivarAdopted?1.1:1)*(s.machinery.fertilizerStockTons>0?1.07:1)
+    const weather=s.year>=1972&&summer&&s.highYield.lodgingRisk?(s.year===1972&&s.storyFlags.support_rice?.9:.82):
+      autumn&&s.year>=1972&&s.highYield.lateGreenRisk?.86:1
     const grain=Math.round(field.acreageMu*(autumn?base.autumnGrainJin:summer?base.summerGrainJin:0)
-      *factor*Math.min(1.04,completion))
+      *factor*Math.min(1.04,completion)*agronomy*weather)
     if(crop==='double_rice'||(crop==='single_rice_corn'&&autumn)) rice+=grain
     else mixed+=grain
     const price=autumn?base.autumnCashYuanPerMu:summer?base.summerCashYuanPerMu:
       s.season==='winter'?base.winterSidelineYuanPerMu:0
     cash+=field.acreageMu*price*Math.min(1,p.sidelineRatio/14)*(crop==='cash_sugarcane'||id!=='team4_forestry'?1:.2)
+      *(id==='team4_forestry'&&s.storyFlags.reduce_cane?.65:1)*(1+.08*(field.level-1))
   }
+  cash+=Math.min(1,p.sidelineRatio/12)*(s.nodes.slot_industry.level**2*360+(s.youth.assignedPosts.workshop?500:0))
   return {rice,mixed,cash:round(cash)}
 }
 

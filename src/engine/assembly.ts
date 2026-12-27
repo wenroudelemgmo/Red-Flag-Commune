@@ -31,19 +31,28 @@ export function evaluateAssemblyPreview(state:GameState,plan:SeasonalLaborPlan):
     factions,totalVotesFor,totalSeats,requiredVotes,canPassLegally:totalVotesFor>=requiredVotes}
 }
 export function fatigueStep(s:GameState,p:SeasonalLaborPlan) {
-  return {steady:0,rush:2,overdrive:6}[p.workIntensity]+(s.season==='winter'?-4:1)-p.reservePoolRatio*.1
+  const admin=p.laborSystem==='quota'&&!s.quotaPatches.includes('streamline_admin')?.6:
+    p.laborSystem==='dazhai'&&s.dazhaiCycle!=='half_month'?-.5:0
+  return admin+{steady:0,rush:2,overdrive:6}[p.workIntensity]+(s.season==='winter'?-4:1)-p.reservePoolRatio*.1
 }
 export function persuadeFaction(state:GameState,factionId:'captain'|'poor_peasant_women'|'youth_tech'):GameState {
   if(state.phase!=='assembly'||state.persuadedFactionsThisSeason.includes(factionId)) return state
   return {...state,persuadedFactionsThisSeason:[...state.persuadedFactionsThisSeason,factionId]}
 }
+export function beginProductionYear(s:GameState){
+  Object.assign(s.accounts,{ytdGrossRevenueYuan:0,ytdProductionCostYuan:0,ytdAgriculturalTaxYuan:0,
+    ytdCashCropRevenueYuan:0,ytdLaborDaysTotal:0,ytdCadreSubsidyDays:0,ytdObligatoryLaborDays:0})
+  assertBalances(s.accounts)
+}
 export function approveAssemblyPlan(state:GameState,plan:SeasonalLaborPlan,forceOverride=false):GameState {
+  if(forceOverride&&state.act>=3)return state
+  if(state.act===1&&['quota','dazhai'].includes(plan.laborSystem))return state
   if(state.phase!=='assembly'||(!forceOverride&&!evaluateAssemblyPreview(state,plan).canPassLegally)) return state
   const s=structuredClone(state),a=s.accounts,p=normalized(plan)
+  if(s.act===5)p.activeProjectNodeId=null
   // 秋决后另开生产年度。上年日分值、未付款项、固定基金原数留存。
   if(s.season==='winter'&&s.lastAutumnReport){
-    Object.assign(a,{ytdGrossRevenueYuan:0,ytdProductionCostYuan:0,ytdAgriculturalTaxYuan:0,
-      ytdCashCropRevenueYuan:0,ytdLaborDaysTotal:0,ytdCadreSubsidyDays:0,ytdObligatoryLaborDays:0})
+    beginProductionYear(s)
   }
   if(forceOverride){
     s.trust=clamp(s.trust-14)
@@ -65,14 +74,14 @@ export function approveAssemblyPlan(state:GameState,plan:SeasonalLaborPlan,force
   p.buyResaleGrainJin=buyGrain(s,p.buyResaleGrainJin)
   for(const [id,crop] of Object.entries(p.teamCropFocus)) s.nodes[id as keyof typeof p.teamCropFocus].cropFocus=crop
   if(s.season==='spring'&&p.enableTrialPlot)
-    Object.assign(s.trialPlot,{active:true,method:p.trialMethod,seasonStarted:'1958春'})
+    Object.assign(s.trialPlot,{active:true,method:s.highYield.dwarfCultivarAdopted?'improved_seed':p.trialMethod,seasonStarted:s.year+'春',extraLaborDays:0})
   s.currentPlan=p
   s.phase='season_running'
   s.speed=1
   s.solarTermProgressSec=0
   s.cadreTrack.cadreFieldLaborDaysThisSeason=0
   Object.assign(s.population,{malariaSickPersonDays:0,dysenterySickPersonDays:0,caregiverPersonDays:0})
-  s.lastSeasonReport={seasonLabel:['1957秋','1957冬','1958春','1958夏'][Math.floor(s.solarTermIndex/6)],
+  s.lastSeasonReport={seasonLabel:s.year+({spring:'春',summer:'夏',autumn:'秋',winter:'冬'}[s.season]),
     grainProducedJin:0,cashEarnedYuan:0,completedUpgrades:[],highlights:[]}
   return checkFailure(s)
 }

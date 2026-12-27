@@ -14,6 +14,12 @@ export interface CharacterProfile {
 }
 
 export const CHARACTER_PROFILES: Record<string, CharacterProfile> = {
+  chen_zhiqing:{id:'chen_zhiqing',name:'陈文静',role1957:'学生',role1958Commune:'下乡知识青年',
+    portrait:'/assets/portraits/chen_zhiqing.png',bio:'随同学到红旗大队插队，随身带着一本算术书。',catchphrase:'我也跟着大伙下田。'},
+  zhou_workteam:{id:'zhou_workteam',name:'周振华',role1957:'县干部',role1958Commune:'县工作组长',
+    portrait:'/assets/portraits/zhou_workteam.png',bio:'进村先找保管员，再找会计。',catchphrase:'两联单子分开拿来。'},
+  county_secretary:{id:'county_secretary',name:'赵建国',role1957:'县干部',role1958Commune:'县委书记',
+    portrait:'/assets/portraits/county_secretary.png',bio:'常沿着干渠走到最后一丘田。',catchphrase:'机子坏了，谁修？'},
   mo_youcheng: {
     id: 'mo_youcheng',
     name: '莫有成',
@@ -50,7 +56,7 @@ export const CHARACTER_PROFILES: Record<string, CharacterProfile> = {
     role1957: '红旗高级社粮仓保管员',
     role1958Commune: '红旗大队中心粮仓保管员',
     faction: 'village_cadre',
-    portrait: '/assets/portraits/mo_xiuying.png',
+    portrait: '/assets/portraits/huang_yuezhen.png',
     bio: '三十八岁，心细嘴直，只记实物数量不管现钞，与老会计覃德全平行对账。入库坚持同号两联签收，新旧麻袋分开扣皮，遇漏雨返潮宁可挨骂也要把霉谷单独清出。',
     catchphrase: '“旧麻袋湿水沉两斤，新袋轻半斤，不分开扣皮，秋后盘仓准对不上数！”',
   },
@@ -90,7 +96,7 @@ export const CHARACTER_PROFILES: Record<string, CharacterProfile> = {
     role1957: '三队（高坡远田）生产队长',
     role1958Commune: '第三生产队队长',
     faction: 'captain',
-    portrait: '/assets/portraits/huang_aman.png',
+    portrait: '/assets/portraits/pan_shoushan.png',
     bio: '四十七岁，在九百亩喀斯特高坡“三跑田”摸爬滚打半辈子。脾气倔但护着队里社员，定额包工时总跟大队较真：山高坡陡挑石头挑肥来回耗脚力，不能照平地标准扣死工分。',
     catchphrase: '“上三队坡头走个空手都喘气，挑土挑石头不把来回路算进工分，谁还肯接这包工？”',
   },

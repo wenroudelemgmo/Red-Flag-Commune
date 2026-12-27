@@ -40,7 +40,7 @@ export type DazhaiReviewCycle = 'half_month' | 'monthly' | 'quarterly' | 'yearly
 export type Season = 'autumn' | 'winter' | 'spring' | 'summer';
 
 export interface SolarTermInfo {
-  index: number;          // 0..23 全局 MVP 节气序号（1957立秋=0 .. 1958大暑=23）
+  index: number;          // 连续节气序号，以1957立秋为0
   year: number;
   month: number;
   day: number;            // 依据香港天文台 1957/1958 真实历日
@@ -492,6 +492,10 @@ export interface DebateFinalDecision {
 }
 
 export interface DebateSessionState {
+  introLines: DebateIntroLine[]
+  finalDecisions: DebateFinalDecision[]
+  debateKey: 'debate_1958_leap' | 'debate_1964_sugarcane' | 'debate_1967_spring_plow' | 'debate_1974_mechanization'
+  minBrokenRequired: number
   id: string;
   title: string;
   dateLabel: string;              // "1958年9月22日"
@@ -536,6 +540,7 @@ export interface SupplyCatalogItem {
 
 /** 1958秋 并社转轨清册（确保粮、牛、田、债、未兑工分原数承接，不凭空生粮） */
 export interface CommuneTransitionManifest {
+  requisitionYuan?:number
   executed: boolean;
   transitionDate: string;         // "1958年9月15日"
   oldSealName: string;            // "桂北红旗高级农业生产合作社"
@@ -550,6 +555,16 @@ export interface CommuneTransitionManifest {
 
 /** 第五幕（1979–1983）终章体制转轨“四刀”与四维遗产预留结构 */
 export interface TransitionDisposalState {
+  welfareDirectives: {
+    fiveGuarantee: 'household_levy' | 'stop_support' | null
+    medicalStation: 'dissolve' | 'private_clinic' | null
+    reservoirDredging: 'water_fee' | 'unmaintained' | null
+  }
+  finalAssemblyVote: 'split_household' | 'unified_collective' | null
+  endingId?: Act5LegacyEndingId
+  endingHeadline?: string
+  endingChronicle?: string[]
+  distributedYuan?: number
   activated: boolean;
   landSplitSigned: boolean;
   factoryDisposalChoice: 'sell_divide' | 'contract_director' | 'keep_collective' | null;
@@ -570,6 +585,7 @@ export interface TransitionDisposalState {
 // ==================== 十、游戏全局状态与引擎 UI 阶段 ====================
 
 export type GamePhase =
+  | 'act5_disposal' | 'final_archive'
   | 'title'               // 复古档案封面开场
   | 'assembly'            // 季初：社员代表大会（三段式排工定盘）
   | 'season_running'      // 季中：沙盘自动推演（6个节气心跳）
@@ -595,7 +611,60 @@ export interface GameOverReason {
   detail: string;
 }
 
+export type CampaignChapterId = '1957_autumn'|'1957_winter'|'1958_spring'|'1958_summer'|'1958_autumn'
+  |'1959_autumn'|'1962_spring'|'1963_winter'|'1964_autumn'|'1965_winter'|'1966_summer'|'1967_spring'
+  |'1969_autumn'|'1972_summer'|'1976_autumn'|'1983_act5'
+export interface CampaignChapterDef {
+  id: CampaignChapterId
+  act: ActPhase
+  title: string
+  seasons: readonly (readonly [number, Season])[]
+}
+export type CanteenPolicy = 'inactive'|'open_feast'|'ration_ticket'|'melon_veg_sub'|'dissolved'
+export type YieldReportMode = 'truthful'|'conceal_ration'
+export type QuotaPatchId = 'trial_work'|'quality_inspection'|'democratic_pairing'|'streamline_admin'
+export interface YouthState {
+  arrived:boolean; count:number; integrationProgress:number; transformed:boolean
+  assignedPosts:{school:boolean; clinic:boolean; accounting:boolean; workshop:boolean}
+  directPromotionBacklash:boolean
+}
+export interface MachineryInventory {
+  improvedPlows:number; waterwheels:number; dieselPumps:number; electricMill:boolean; threshers:number
+  handTractors:number; fertilizerStockTons:number; cementStockTons:number
+  permits:{pump:number; electricMill:number; fertilizer:number; tractor:number; cement:number}
+}
+export interface FourCleanupsState {
+  triggered:boolean; completed:boolean; selfCriticismHeld:boolean; verdictSummary:string; penaltiesApplied:string[]
+}
+export interface MassVerdictCase {
+  embezzler:'repay'|'dismiss'; veteran_captain:'reinstate'|'dismiss'; clan_frameup:'exonerate'|'dismiss'
+  antiViolenceEnforced:boolean
+}
+export interface HighYieldAgronomyState {
+  lodgingRisk:boolean; lateGreenRisk:boolean; dwarfCultivarAdopted:boolean; baseFertilizerAdjusted:boolean
+}
+export type Act5LegacyEndingId = 'unified_township_enterprise'|'sturdy_water_migration'|'hollow_factory_privatized'|'fragmented_decline'
+
 export interface GameState {
+  campaignChapterIndex:number
+  yearCarryoverReport:{fromYear:number;toYear:number;yearsSkipped:number;summaryLines:string[];grainDelta:number;cashDelta:number;literacyDelta:number}|null
+  canteenPolicy:CanteenPolicy
+  privatePlotsRestored:boolean
+  yieldReportMode:YieldReportMode
+  quotaPatches:QuotaPatchId[]
+  dazhaiCycle:DazhaiReviewCycle
+  zhugeliangMeetingHeldThisSeason:boolean
+  fourCleanups:FourCleanupsState
+  massVerdictCompleted:boolean
+  massVerdict?:MassVerdictCase
+  youth:YouthState
+  machinery:MachineryInventory
+  highYield:HighYieldAgronomyState
+  industrialBookValue:number
+  materialBookValue:number
+  fertilizerBookValue:number
+  cementBookValue:number
+  lastDistribution?:AutumnSettlementPlan
   // ---- 时间与宏阶段 ----
   act: ActPhase;
   orgEra: OrgEra;
@@ -605,7 +674,7 @@ export interface GameState {
   playerTitle: string;            // "农业社党支部书记" -> "生产大队党支部书记"
   year: number;
   season: Season;
-  solarTermIndex: number;         // 0..23（MVP 4季24节气），24=进入1958秋初大会
+  solarTermIndex: number;         // 连续节气序号，取模24得到农事历位置
   phase: GamePhase;
   speed: 0 | 1 | 2 | 3;           // 0=暂停, 1x/2x/3x
   solarTermProgressSec: number;   // 当前节气内已推进秒数
@@ -641,6 +710,7 @@ export interface GameState {
 
   // ---- 季度结算与日志 ----
   lastSeasonReport: {
+    fieldSum?:number
     seasonLabel: string;
     grainProducedJin: number;
     cashEarnedYuan: number;

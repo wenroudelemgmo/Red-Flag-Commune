@@ -1,4 +1,7 @@
-import { INITIAL_EVIDENCE_CARDS, INITIAL_MAP_NODES, MVP_EVENTS, createDebate1958Session, getNextBlueprint, getSolarTerm } from '../data'
+import { INITIAL_EVIDENCE_CARDS, INITIAL_MAP_NODES, MVP_EVENTS, CAMPAIGN_EVENTS, datedRecords, createDebateSession, createDebate1958Session, getNextBlueprint, getSolarTerm, getSolarTermForYearSeason } from '../data'
+import {enterTerm,featuredSeasons} from './campaignTimeline'
+import {settle} from './accounting'
+import {reviewQuality} from './agronomy'
 import type { AutumnSettlementPlan, EvidenceCard, GameState, HouseholdCohort, SeasonalLaborPlan } from './types'
 import { GRANARY_CAPACITY_BY_LEVEL, REFERENCE_PRICES_YUAN_PER_JIN as price, SECONDS_PER_SOLAR_TERM,
   OPENING_CASH_FUNDS, OPENING_GRAIN_STOCK, OPENING_SOLAR_TERM_INDEX,
@@ -7,7 +10,7 @@ import { applyConstructionCompletionAccounting, buyGrain, calculateDryWeightJin,
   assertBalances, receiveCash, spendGeneralCash } from './accounting'
 import { clamp, computeHydraulicEffectiveCoverage, dailyNeed, evaluateTrialPlotYield, fieldWork, forecast,
   round, seasonTermCount, updateHouseholdCohortsGrain, vulnerable } from './agronomy'
-import { fatigueStep } from './assembly'
+import { fatigueStep, beginProductionYear } from './assembly'
 
 function planFor(season:GameState['season']):SeasonalLaborPlan {
   const winter=season==='winter'
@@ -18,6 +21,7 @@ function planFor(season:GameState['season']):SeasonalLaborPlan {
 }
 export function getDefaultSeasonalPlan(state:GameState):SeasonalLaborPlan {
   const p=planFor(state.season)
+  p.laborSystem=state.currentPlan.laborSystem
   p.activeProjectNodeId=Object.values(state.nodes).find(n=>n.underConstruction)?.id??null
   p.teamCropFocus={...state.currentPlan.teamCropFocus}
   return p
@@ -45,6 +49,15 @@ export function createInitialGameState():GameState {
   const {edibleGrainJin,seedGrainJin,fodderGrainJin,collectiveReserveJin}=OPENING_GRAIN_STOCK
   const inventory=round((edibleGrainJin+seedGrainJin+fodderGrainJin+collectiveReserveJin)*price.rice)
   const s:GameState={
+    campaignChapterIndex:0,yearCarryoverReport:null,canteenPolicy:'inactive',privatePlotsRestored:false,
+    yieldReportMode:'truthful',quotaPatches:[],dazhaiCycle:'half_month',zhugeliangMeetingHeldThisSeason:false,
+    fourCleanups:{triggered:false,completed:false,selfCriticismHeld:false,verdictSummary:'',penaltiesApplied:[]},
+    massVerdictCompleted:false,youth:{arrived:false,count:0,integrationProgress:0,transformed:false,
+      assignedPosts:{school:false,clinic:false,accounting:false,workshop:false},directPromotionBacklash:false},
+    machinery:{improvedPlows:0,waterwheels:0,dieselPumps:0,electricMill:false,threshers:0,handTractors:0,
+      fertilizerStockTons:0,cementStockTons:0,permits:{pump:0,electricMill:0,fertilizer:0,tractor:0,cement:0}},
+    highYield:{lodgingRisk:false,lateGreenRisk:false,dwarfCultivarAdopted:false,baseFertilizerAdjusted:false},
+    industrialBookValue:0,materialBookValue:0,fertilizerBookValue:0,cementBookValue:0,
     act:1,orgEra:'advanced_coop',industrialEra:1,provinceTitle:'广西省',brigadeName:'红旗高级农业生产合作社',
     playerTitle:'农业社党支部书记',year:1957,season:'autumn',solarTermIndex:OPENING_SOLAR_TERM_INDEX,phase:'title',speed:0,solarTermProgressSec:0,
     morale:64,trust:62,politicalRisk:12,consecutiveFamineSeasons:0,nodes:structuredClone(INITIAL_MAP_NODES),
@@ -70,13 +83,37 @@ export function createInitialGameState():GameState {
       newSealName:'红旗人民公社·红旗生产大队',transferredGrainJin:0,transferredOxen:0,transferredCashYuan:0,
       transferredDebtYuan:0,unpaidWorkdaysCarried:0,disputedRequisitionItems:[]},
     disposalAct5:{activated:false,landSplitSigned:false,factoryDisposalChoice:null,
+      welfareDirectives:{fiveGuarantee:null,medicalStation:null,reservoirDredging:null},finalAssemblyVote:null,
       welfareShutdownSigned:{fiveGuarantee:false,medicalStation:false,reservoirDredging:false},finalAssemblyCompleted:false},
     currentPlan:planFor('autumn'),persuadedFactionsThisSeason:[],pendingAuditCase:null,activeEvent:null,lastEventFeedback:null,triggeredEventIds:[],
     storyFlags:{},evidenceBag:structuredClone(INITIAL_EVIDENCE_CARDS),debate:null,lastSeasonReport:null,lastAutumnReport:null,
     journal:[],gameOver:null,muted:false,weatherState:'clear'}
   water(s)
+  assertBalances(s.accounts)
   s.evidenceBag=syncDynamicEvidenceCards(s)
   return s
+}
+
+export function restoreCampaignSave(raw:GameState):GameState{
+  if(!raw?.accounts||!raw.nodes||!raw.population||!Array.isArray(raw.evidenceBag))throw new Error('账册残缺')
+  const fresh=createInitialGameState()
+  const s={...fresh,...structuredClone(raw),disposalAct5:{...fresh.disposalAct5,...raw.disposalAct5}}
+  if(raw.campaignChapterIndex===undefined){
+    s.evidenceBag=fresh.evidenceBag.map(c=>raw.evidenceBag.find(old=>old.id===c.id)??c)
+    s.campaignChapterIndex=Math.floor(s.solarTermIndex/6)
+    if(s.debate)s.debate={...createDebate1958Session(),...s.debate}
+    // 旧存档已扣过立秋至并社的口粮，保留原账，从秋分接续。
+    if(s.solarTermIndex===24){
+      s.solarTermIndex=26
+      s.lastSeasonReport={seasonLabel:'1958秋',grainProducedJin:0,cashEarnedYuan:0,completedUpgrades:[],highlights:[],fieldSum:3}
+      s.currentPlan=planFor('autumn')
+      if(s.phase==='mvp_epilogue'){
+        s.phase='season_running';s.solarTermIndex=27;s.canteenPolicy='open_feast'
+        if(s.storyFlags.fertilizer_permit)s.machinery.permits.fertilizer++
+      }
+    }
+  }
+  return finish(s)
 }
 
 export function syncDynamicEvidenceCards(state:GameState):EvidenceCard[] {
@@ -95,19 +132,35 @@ export function syncDynamicEvidenceCards(state:GameState):EvidenceCard[] {
       '仓内可拨 '+Math.floor(g.edibleGrainJin)+'斤，种饲、储备另封。'],
     F:['二队渠尾 '+round(flow.team2_slope*100)+'%，三队高坡 '+round(flow.team3_terrace*100)+'%，干渠完好 '+n.water_canal.durability+'%。'],
     G:['本季疟疾 '+p.malariaSickPersonDays+'、痢疾 '+p.dysenterySickPersonDays+'、陪护 '+p.caregiverPersonDays+' 人日。'],
-    H:INITIAL_EVIDENCE_CARDS.find(c=>c.code==='H')!.details.slice(0,i>=24?4:i>=20?3:i>=3?2:1)}
-  return state.evidenceBag.map(c=>({...c,details:details[c.code]??c.details,
+    H:INITIAL_EVIDENCE_CARDS.find(c=>c.code==='H')!.details.slice(0,state.communeTransition.executed?4:i>=21?3:i>=3?2:1)}
+  const term=getSolarTerm(i),date=term.year*10000+term.month*100+term.day
+  const gates:Record<string,boolean>={hydro:n.water_reservoir.level===3,arch:n.water_canal.level===3,repair:n.slot_industry.level===3,
+    tech:state.youth.transformed||n.slot_education.level===3,audit:state.fourCleanups.completed}
+  return state.evidenceBag.map(c=>{
+    const record=datedRecords.find(([id])=>id===c.id)
+    if(record){
+      const unlocked=date>=record[1]&&(c.unlocked||gates[c.id]!==false)
+      const measured:Record<string,string>={
+        cane:'本年林副交售等现款合计'+state.accounts.ytdCashCropRevenueYuan+'元。',
+        audit:state.fourCleanups.verdictSummary,
+        books:'现款'+state.accounts.cashYuan+'元，固定财产'+state.accounts.fixedAssetsYuan+'元，存粮'+Math.floor(stock(state))+'斤。',
+        tech:'识字率'+round(p.literacyRate)+'%，知青到岗'+(state.youth.transformed?state.youth.count:0)+'人。'
+      }
+      return {...c,unlocked,acquiredDate:unlocked?c.acquiredDate||term.dateLabel:'',
+        details:unlocked&&!c.unlocked&&measured[c.id]?[c.summary,measured[c.id]]:c.details}
+    }
+    return {...c,details:details[c.code]??c.details,
     unlocked:c.earliestValidYear<=state.year&&(c.code==='B'?t.reportGenerated:
-      c.unlocked||(i>=TOTAL_MVP_SOLAR_TERMS-1&&'ACDEFGH'.includes(c.code)))}))
+      c.unlocked||(i>=TOTAL_MVP_SOLAR_TERMS-1&&'ACDEFGH'.includes(c.code)))}})
 }
 
 function log(s:GameState,category:GameState['journal'][number]['category'],text:string) {
   const term=getSolarTerm(s.solarTermIndex)
-  s.journal.push({id:'entry-'+s.journal.length,dateLabel:s.solarTermIndex===24?'1958年9月20日':term.dateLabel,
-    solarTerm:s.solarTermIndex===24?'并社后':term.name,category,text})
+  s.journal.push({id:'entry-'+s.journal.length,dateLabel:term.dateLabel,solarTerm:term.name,category,text})
 }
 function finish(s:GameState) {
   assertBalances(s.accounts)
+  if(s.accounts.ytdCadreSubsidyDays*50>s.accounts.ytdLaborDaysTotal)throw new Error('社务补贴超过总劳动日的百分之二')
   water(s)
   s.evidenceBag=syncDynamicEvidenceCards(s)
   return checkFailure(s)
@@ -115,6 +168,7 @@ function finish(s:GameState) {
 
 // 先按户核对本期缺口。只动可食库存，返销按实付现款、剩余额度到账，不自动开封储备。
 function feed(s:GameState,days:number) {
+  days*=({inactive:1,open_feast:1.32,ration_ticket:.95,melon_veg_sub:.82,dissolved:1})[s.canteenPolicy]
   const g=s.granary,a=s.accounts
   const ordered=[...s.population.cohorts].sort((x,y)=>x.daysOfFoodLeft-y.daysOfFoodLeft)
   // 有预购计划时，把相当于已购数量的周转粮提前送到户，余量仍受实存约束。
@@ -133,6 +187,7 @@ function feed(s:GameState,days:number) {
     c.cashReceivableYuan=round(c.cashReceivableYuan-offset)
     a.payablesYuan=round(a.payablesYuan-offset)
     a.incomeDistributionYuan=round(a.incomeDistributionYuan+offset)
+    assertBalances(a)
   }
   s.population.cohorts=updateHouseholdCohortsGrain(s.population.cohorts,days,0,1,0)
   for(const c of s.population.cohorts) if(!c.grainOnHandJin){
@@ -146,9 +201,15 @@ function construct(s:GameState,units:number) {
   if(!id) return 0
   const node=s.nodes[id],b=getNextBlueprint(node)
   if(!node.underConstruction||node.pausedForDoubleRush||!b) return 0
-  const labor=Math.min(node.constructionRequired-node.constructionProgress,Math.floor(units*s.currentPlan.hydraulicRatio/100))
-  node.constructionProgress+=labor
+  const efficiency=(s.zhugeliangMeetingHeldThisSeason?1.55:s.act>=3?.85:1)*(s.machinery.cementStockTons&&b.targetLevel===3?1.2:1)
+  const labor=Math.min(Math.ceil((node.constructionRequired-node.constructionProgress)/efficiency),Math.floor(units*s.currentPlan.hydraulicRatio/100))
+  node.constructionProgress+=Math.floor(labor*efficiency)
   if(node.constructionProgress>=node.constructionRequired){
+    if(b.targetLevel===3&&s.machinery.cementStockTons){
+      consumeMaterial(s,180)
+      s.cementBookValue-=180
+      s.machinery.cementStockTons--
+    }
     s.accounts=applyConstructionCompletionAccounting(s.accounts,node.constructionCashSpent,b.valuationYuan,node.constructionRequired)
     log(s,'construction',b.name+'验收，劳动积累 '+(b.valuationYuan-node.constructionCashSpent)+'元。')
     Object.assign(node,{level:b.targetLevel,name:b.name,durability:100,underConstruction:false,constructionTargetLevel:null,
@@ -159,7 +220,12 @@ function construct(s:GameState,units:number) {
       s.granary.dryingYardDailyJin=spec.dryingDailyJin
     }
     if(id==='team3_terrace') node.soilFertility=clamp(node.soilFertility+12)
-    if(id==='slot_industry') s.population.waterMillFreedWomen=90
+    if(id==='slot_industry'){
+      s.industrialBookValue+=b.valuationYuan
+      if(node.level>=2)s.machinery.electricMill=true
+      s.population.waterMillFreedWomen=s.machinery.electricMill?150:90
+    }
+    assertBalances(s.accounts)
     s.lastSeasonReport!.completedUpgrades.push(b.name)
     water(s)
   }
@@ -189,6 +255,7 @@ function firstCut(s:GameState,completion:number) {
   a.inventoryValueYuan=round(a.inventoryValueYuan+value)
   a.incomeDistributionYuan=round(a.incomeDistributionYuan+value)
   a.ytdGrossRevenueYuan=round(a.ytdGrossRevenueYuan+value)
+  assertBalances(a)
   g.batches.push({id:'early-first',crop:'early_rice',label:'小暑早熟块分晒预收',rawWetJin:qty,
     moistureRate:STANDARD_DRY_MOISTURE,standardDryJin:qty,nonEdibleMoldJin:0,
     recordedDate:getSolarTerm(s.solarTermIndex).dateLabel,storageTag:'granary_main'})
@@ -205,13 +272,13 @@ function harvest(s:GameState,completion:number) {
   }
   const prior=autumn?0:h.earlyRiceActualJin
   result.rice=Math.max(0,result.rice-prior)
-  const audit=autumn?s.pendingAuditCase:null
+  const audit=autumn&&s.year===1957?s.pendingAuditCase:null
   const wet=audit?.wetGrainRawJin??Math.min(10000,Math.floor(result.rice*.86/.76))
   const dry=round(calculateDryWeightJin(wet,.24))
   const mold=audit?.moldLossJin??Math.round(Math.max(0,wet-3*g.dryingYardDailyJin)*(100-s.nodes.hq_granary.durability)/2000)
   const loss=mold+(audit?.unexplainedShortageJin??0)
   // 抢险误农时的损失发生在田里，不能拿期初的仓粮抵，也不能因仓空而免损。
-  const fieldLoss=autumn?0:MVP_EVENTS.filter(e=>[21,22].includes(e.triggerSolarTermIndex))
+  const fieldLoss=autumn||s.year!==1958?0:MVP_EVENTS.filter(e=>[21,22].includes(e.triggerSolarTermIndex))
     .flatMap(e=>e.choices).reduce((sum,{effect})=>sum+
       (effect.setFlag&&s.storyFlags[effect.setFlag]?Math.max(0,-(effect.grainDeltaJin??0)):0),0)
   result.rice=Math.max(0,result.rice-fieldLoss)
@@ -232,6 +299,7 @@ function harvest(s:GameState,completion:number) {
   a.inventoryValueYuan=round(a.inventoryValueYuan+value)
   a.incomeDistributionYuan=round(a.incomeDistributionYuan+value)
   a.ytdGrossRevenueYuan=round(a.ytdGrossRevenueYuan+value)
+  assertBalances(a)
   if(autumn) {
     h.lateRiceActualJin=rice
     h.sugarcaneFreshJin=Math.floor(s.lastSeasonReport!.cashEarnedYuan*.78/price.sugarcane_fresh)
@@ -247,24 +315,34 @@ function harvest(s:GameState,completion:number) {
 
 function termDays(i:number) {
   const t=getSolarTerm(i),u=getSolarTerm(i+1)
-  return i===23?16:(Date.UTC(u.year,u.month-1,u.day)-Date.UTC(t.year,t.month-1,t.day))/86400000
+  return (Date.UTC(u.year,u.month-1,u.day)-Date.UTC(t.year,t.month-1,t.day))/86400000
 }
 function work(s:GameState) {
-  const i=s.solarTermIndex,term=getSolarTerm(i),days=termDays(i),rush=term.isDoubleRush
+  const i=s.solarTermIndex%24,term=getSolarTerm(s.solarTermIndex),days=termDays(s.solarTermIndex),rush=term.isDoubleRush
   const p=s.population,n=s.nodes,g=s.granary,l=s.livestock,plan=s.currentPlan
   const weather:Record<number,GameState['weatherState']>={4:'monsoon_rain',14:'spring_drought',15:'spring_drought',
     19:'monsoon_rain',20:'monsoon_rain',21:'typhoon_gust'}
-  s.weatherState=weather[i]??'clear'
-  if(i===4) auditFirstBatch(s)
-  if(i===21) n.water_canal.durability=clamp(n.water_canal.durability-16)
-  if(i===14||i===15) n.water_reservoir.durability=clamp(n.water_reservoir.durability-4)
+  s.weatherState=s.year===1958||s.year===1957?weather[i]??'clear':
+    s.year>=1972&&i===21&&s.highYield.lodgingRisk?'typhoon_gust':s.year>=1972&&i===4&&s.highYield.lateGreenRisk?'cold_dew_wind':'clear'
+  if(s.solarTermIndex===4) auditFirstBatch(s)
+  if(s.weatherState==='typhoon_gust') n.water_canal.durability=clamp(n.water_canal.durability-16)
+  if(s.weatherState==='spring_drought') n.water_reservoir.durability=clamp(n.water_reservoir.durability-4)
+  if(i===6){
+    const maintenance=Object.values(n).reduce((v,f)=>v+f.level*12,0)+s.machinery.handTractors*120
+    const paid=spendGeneralCash(s.accounts,maintenance)
+    s.accounts.ytdProductionCostYuan=round(s.accounts.ytdProductionCostYuan+paid)
+    for(const f of Object.values(n))if(f.level)f.durability=clamp(f.durability-(paid<maintenance?9:1))
+    l.forageDryJin+=Math.floor(s.harvest.lateRiceActualJin*.55)
+  }
+  if(s.youth.arrived&&!s.youth.transformed)s.youth.integrationProgress=clamp(s.youth.integrationProgress+4)
+  if(s.youth.assignedPosts.school&&!rush)p.literacyRate=clamp(p.literacyRate+.1)
   if(plan.hydraulicRatio>=10) n.water_canal.durability=clamp(n.water_canal.durability+1)
   water(s)
   for(const node of Object.values(n)) node.pausedForDoubleRush=rush&&node.busyIdleAutoPause
   if(n.slot_education.level&&!n.slot_education.pausedForDoubleRush&&plan.sidelineRatio>0)
-    p.literacyRate=clamp(p.literacyRate+.5*n.slot_education.level)
+    p.literacyRate=clamp(p.literacyRate+.22*n.slot_education.level*(1-p.literacyRate/110))
   const protection=(s.storyFlags.double_rush_health_protected?.45:s.storyFlags.double_rush_health_basic?.75:1)
-    /(1+.35*n.slot_medical.level)
+    /(1+.35*n.slot_medical.level+.25*Number(s.youth.assignedPosts.clinic))
   const malaria=Math.round((rush?90:s.season==='summer'?32:3)*protection*(1+p.fatigue/100))
   const dysentery=Math.round((s.weatherState==='monsoon_rain'?60:rush?48:6)*protection)
   const care=Math.ceil((malaria+dysentery)*.35)
@@ -276,17 +354,19 @@ function work(s:GameState) {
   const units=Math.max(0,Math.floor(potential-malaria-dysentery-care))
   const obligatory=construct(s,units)
   const a=s.accounts
+  assertBalances(a)
   const trial=s.trialPlot.active&&i>=17&&i<=23?Math.min(6,Math.floor(units*plan.farmingRatio/100)):0
   s.trialPlot.extraLaborDays+=trial
   a.ytdLaborDaysTotal+=Math.max(0,Math.floor(units*(1-plan.reservePoolRatio/100))-obligatory)
   s.cadreTrack.cadreFieldLaborDaysThisSeason+=Math.floor(p.cadreCount*.8*days*cap.plan.farmingRatio/100)
+  s.cadreTrack.stage=(['clean','lazy','greedy_food','occupy','embezzle','degenerate'] as const)[Math.floor(s.cadreTrack.score/20)]
   const completion=cap.completion*(units-trial)/(potential||1)
   // 节气逐笔累积，随存档保留；双抢和春播缺工不能靠最后一天补回。
-  const report=s.lastSeasonReport! as NonNullable<GameState['lastSeasonReport']>&{fieldSum?:number}
+  const report=s.lastSeasonReport!
   const weatherFactor=s.weatherState==='spring_drought'?.92:s.weatherState==='typhoon_gust'?.89:1
   report.fieldSum=(report.fieldSum??0)+Math.min(1.04,completion)*weatherFactor
   const terms=seasonTermCount(s)
-  const perTerm=forecast(s,cap.plan,completion).cash/terms
+  const perTerm=(forecast(s,cap.plan,completion).cash+(s.storyFlags.welding&&!rush?350:0))/terms
   // 累计折到分再相减，整季收款不丢尾数。
   const elapsed=term.seasonStep+terms-6
   const cash=round(round(perTerm*(elapsed+1))-round(perTerm*elapsed))
@@ -315,54 +395,84 @@ function work(s:GameState) {
   if(i===22) firstCut(s,report.fieldSum/5*springFactor)
   if(i===17) s.storyFlags.spring_delayed=report.fieldSum<5
   if(i===5||i===23) {
-    harvest(s,report.fieldSum/terms*(i===23?springFactor:1))
+    harvest(s,report.fieldSum/terms*(i===23?springFactor:s.storyFlags.late_seed_short?.6:1))
+    if(s.fertilizerBookValue){
+      consumeMaterial(s,s.fertilizerBookValue)
+      s.fertilizerBookValue=s.machinery.fertilizerStockTons=0
+    }
     if(i===23&&s.storyFlags.late_seed_short) s.harvest.lateRiceEstimateJin=Math.round(s.harvest.lateRiceEstimateJin*.6)
   }
   feed(s,days)
+  if(![stock(s),allGrain(s),s.population.literacyRate,s.population.fatigue,s.trust,s.morale,report.fieldSum].every(Number.isFinite))
+    throw new Error(term.dateLabel+'粮食或出勤记录异常')
+  assertBalances(a)
   log(s,'farming',term.farmingCue+' 农时完成 '+Math.round(completion*100)+'%，病休及照护 '+(malaria+dysentery+care)+'人日。')
 }
 
-function enterTerm(s:GameState,index:number) {
-  const t=getSolarTerm(index)
-  s.solarTermIndex=index
-  s.season=t.season
-  s.year=t.year
-  if(index>=14) s.provinceTitle='广西僮族自治区'
-  if(index===12){
-    Object.assign(s.harvest,{year:1958,earlyRiceActualJin:0,lateRiceActualJin:0,lateRiceEstimateJin:0,
-      cornSweetPotatoJin:0,sugarcaneFreshJin:0,tungAndStarAniseYuan:0})
-    s.granary.resaleQuotaAvailableJin=420000
-    s.granary.moldLossYtdJin=0
-  }
+function consumeMaterial(s:GameState,cost:number){
+  const a=s.accounts
+  s.materialBookValue=round(s.materialBookValue-cost)
+  a.inventoryValueYuan=round(a.inventoryValueYuan-cost)
+  a.incomeDistributionYuan=round(a.incomeDistributionYuan-cost)
+  a.ytdProductionCostYuan=round(a.ytdProductionCostYuan+cost)
+  assertBalances(a)
 }
-function completeTerm(s:GameState) {
-  const i=s.solarTermIndex
-  s.phase='season_running'
-  if(i%6!==5){
-    enterTerm(s,i+1)
-    return finish(s)
+function closeSeason(s:GameState){
+  const p=s.currentPlan
+  if(p.laborSystem==='dazhai'){
+    const good=reviewQuality(s)>=1
+    s.trust=clamp(s.trust+(good?1:-3))
+    if(!good)s.lastSeasonReport!.highlights.push('公议拖久了，社员说记成了大概工。')
   }
-  s.speed=0
-  if(i===23) feed(s,38) // 8月8日至并社日，只耗粮，不再计一季产出。
+  if(p.laborSystem==='quota'&&!s.quotaPatches.includes('democratic_pairing'))s.morale=clamp(s.morale-1)
+  if(s.youth.assignedPosts.accounting)s.accounts.auditRiskScore=clamp(s.accounts.auditRiskScore-1)
   const hungry=s.population.cohorts.some(c=>vulnerable(c)&&c.grainOnHandJin<=0)
   s.consecutiveFamineSeasons=hungry&&s.granary.edibleGrainJin<=0?s.consecutiveFamineSeasons+1:0
   const r=s.lastSeasonReport!
   r.highlights.push('病休 '+(s.population.malariaSickPersonDays+s.population.dysenterySickPersonDays)+'人日，照护 '+s.population.caregiverPersonDays+'人日。',
     '本季基建验收 '+r.completedUpgrades.length+' 项，季末信任 '+s.trust+'。')
-  if(i===5) s.phase='autumn_ledger'
-  else if(i===23){
+  checkFailure(s)
+}
+function completeTerm(s:GameState) {
+  const i=s.solarTermIndex
+  s.phase='season_running'
+  if(s.year===1974&&s.season==='winter'&&i%6===3){
+    s.phase='cadre_debate'
+    s.speed=0
+    s.debate=createDebateSession('debate_1974_mechanization')
+    return finish(s)
+  }
+  if(i===26){
     s.phase='commune_transition'
-    s.solarTermIndex=TOTAL_MVP_SOLAR_TERMS
-    s.season='autumn'
+    s.speed=0
     Object.assign(s.communeTransition,{transferredGrainJin:stock(s),transferredOxen:s.livestock.oxenTotal,
       transferredCashYuan:s.accounts.cashYuan,transferredDebtYuan:s.accounts.payablesYuan,
       unpaidWorkdaysCarried:s.accounts.ytdLaborDaysTotal,
       disputedRequisitionItems:s.accounts.custodyDiscrepancyUnresolved?['犁耙账实差异随册待核']:[]})
-  }else s.phase='season_summary'
+    return finish(s)
+  }
+  if(i%6!==5){
+    enterTerm(s,i+1)
+    return finish(s)
+  }
+  s.speed=0
+  closeSeason(s)
+  if(s.gameOver)return finish(s)
+  const key=s.harvest.year===1964&&s.season==='autumn'?'debate_1964_sugarcane':
+    s.year===1967&&s.season==='spring'?'debate_1967_spring_plow':null
+  if(key){
+    s.phase='cadre_debate'
+    s.debate=createDebateSession(key)
+  }else if(s.year===1983){
+    s.phase='act5_disposal'
+    s.disposalAct5.activated=true
+  }else s.phase=s.season==='autumn'?'autumn_ledger':'season_summary'
   return finish(s)
 }
 function eventAt(s:GameState) {
-  const e=MVP_EVENTS.find(x=>x.triggerSolarTermIndex===s.solarTermIndex&&!s.triggeredEventIds.includes(x.id))
+  const index=s.phase==='commune_transition'?24:s.solarTermIndex
+  if(index===24&&s.phase!=='commune_transition')return false
+  const e=[...MVP_EVENTS,...CAMPAIGN_EVENTS].find(x=>x.triggerSolarTermIndex===index&&!s.triggeredEventIds.includes(x.id))
   if(!e) return false
   s.activeEvent=structuredClone(e)
   s.triggeredEventIds.push(e.id)
@@ -370,7 +480,7 @@ function eventAt(s:GameState) {
   return true
 }
 export function stepSolarTerm(state:GameState):GameState {
-  if(state.phase!=='season_running'||state.solarTermIndex>=24) return state
+  if(state.phase!=='season_running') return state
   const s=checkFailure(structuredClone(state))
   if(s.gameOver) return s
   s.solarTermProgressSec=0
@@ -448,7 +558,7 @@ export function resolveEventChoice(state:GameState,choiceId:string):GameState {
     deltas:Object.fromEntries(Object.entries(changes).filter(([,value])=>value!==0))}
   log(s,'politics',choice.outcomeText)
   s.activeEvent=null
-  if(s.solarTermIndex===24){
+  if(event.triggerSolarTermIndex===24){
     s.phase='cadre_debate'
     s.debate=createDebate1958Session()
     finish(s)
@@ -459,10 +569,83 @@ export function resolveEventChoice(state:GameState,choiceId:string):GameState {
 }
 export function continueFromSeasonSummary(state:GameState):GameState {
   if(state.phase!=='season_summary') return state
-  const s=structuredClone(state)
-  enterTerm(s,s.solarTermIndex+1)
+  if((state.year===1962&&!state.privatePlotsRestored)||(state.fourCleanups.triggered&&!state.fourCleanups.completed)||
+    (state.year===1967&&!state.massVerdictCompleted))return state
+  return nextSeason(state)
+}
+export function executeAutumnSettlement(state:GameState,plan:AutumnSettlementPlan):GameState {
+  if(state.phase!=='autumn_ledger')return state
+  const {s,report}=settle(state,plan)
+  s.lastDistribution=structuredClone(plan)
+  s.lastAutumnReport=report
+  return checkFailure(s).gameOver?s:nextSeason(s)
+}
+function nextSeason(s:GameState){
+  const next=featuredSeasons.find(f=>f.index>s.solarTermIndex)!
+  return carryToSeason(s,next.year,next.season)
+}
+function allGrain(s:GameState){
+  return stock(s)+s.population.cohorts.reduce((total,c)=>total+c.grainOnHandJin,0)
+}
+// Only simulate missing seasons. Autumn closes the production year, even in a partial gap.
+export function advanceInterveningYears(state:GameState,targetYear:number,targetSeason:GameState['season']):GameState{
+  const next=featuredSeasons.find(f=>f.index>state.solarTermIndex)
+  if(!next||next.year!==targetYear||next.season!==targetSeason)return state
+  if(state.phase==='autumn_ledger')return executeAutumnSettlement(state,getDefaultAutumnSettlementPlan(state))
+  return continueFromSeasonSummary(state)
+}
+function carryToSeason(state:GameState,targetYear:number,targetSeason:GameState['season']):GameState{
+  const target=getSolarTermForYearSeason(targetYear,targetSeason,0).index
+  const next=featuredSeasons.find(f=>f.index>state.solarTermIndex)
+  if(!next||next.index!==target||state.solarTermIndex%6!==5||state.gameOver||
+    !['season_summary','autumn_ledger'].includes(state.phase))return state
+  const fromYear=getSolarTerm(state.solarTermIndex-5).year
+  let s=structuredClone(state)
+  const summaryLines:string[]=[]
+  const oldJournal=s.journal.length
+  const oldReport=s.lastSeasonReport
+  for(let start=state.solarTermIndex+1;start<target;start+=6){
+    enterTerm(s,start)
+    s.currentPlan=getDefaultSeasonalPlan(s)
+    s.currentPlan.enableTrialPlot=false
+    if(s.act===5)s.currentPlan.activeProjectNodeId=null
+    s.cadreTrack.cadreFieldLaborDaysThisSeason=0
+    if(s.season==='winter')beginProductionYear(s)
+    Object.assign(s.population,{malariaSickPersonDays:0,dysenterySickPersonDays:0,caregiverPersonDays:0})
+    const label=s.year+({spring:'春',summer:'夏',autumn:'秋',winter:'冬'}[s.season])
+    s.lastSeasonReport={seasonLabel:label,grainProducedJin:0,cashEarnedYuan:0,completedUpgrades:[],highlights:[]}
+    const grain=allGrain(s),cash=s.accounts.cashYuan
+    for(let j=0;j<6;j++){
+      if(j)enterTerm(s,start+j)
+      work(s)
+      assertBalances(s.accounts)
+    }
+    closeSeason(s)
+    if(s.gameOver)return finish(s)
+    const gross=s.lastSeasonReport.grainProducedJin
+    if(s.season==='autumn'){
+      const prior=s.lastDistribution
+      const plan=getDefaultAutumnSettlementPlan(s)
+      if(prior)Object.assign(plan,{basicRationRatio:prior.basicRationRatio,accumulationRate:prior.accumulationRate,
+        welfareRate:prior.welfareRate,cadreSubsidyRate:prior.cadreSubsidyRate,collectiveReserveAddJin:prior.collectiveReserveAddJin})
+      s=settle(s,plan).s
+      assertBalances(s.accounts)
+      if(checkFailure(s).gameOver)return finish(s)
+    }
+    summaryLines.push(label+'收粮'+gross+'斤，户仓合计增减'+round(allGrain(s)-grain)+'斤，现款增减'+round(s.accounts.cashYuan-cash)+'元。'+
+      (s.lastSeasonReport?.completedUpgrades.join('、')||''))
+  }
+  s.journal.length=oldJournal
+  if(summaryLines.length)log(s,'accounting','年景结转清册：'+summaryLines.join(' '))
+  s.lastSeasonReport=oldReport
+  enterTerm(s,target)
+  s.campaignChapterIndex=next.chapterIndex
+  s.yearCarryoverReport=summaryLines.length?{fromYear,toYear:targetYear,yearsSkipped:Math.max(0,targetYear-fromYear-1),
+    summaryLines,grainDelta:round(allGrain(s)-allGrain(state)),cashDelta:round(s.accounts.cashYuan-state.accounts.cashYuan),
+    literacyDelta:round(s.population.literacyRate-state.population.literacyRate)}:null
   s.persuadedFactionsThisSeason=[]
   s.phase='assembly'
+  s.speed=0
   s.currentPlan=getDefaultSeasonalPlan(s)
   return finish(s)
 }
@@ -473,6 +656,9 @@ export function confirmCommuneTransition(state:GameState):GameState {
   s.orgEra='commune_brigade'
   s.brigadeName=s.communeTransition.newSealName
   s.playerTitle='生产大队党支部书记'
+  const requisition=spendGeneralCash(s.accounts,360)
+  s.communeTransition.disputedRequisitionItems.push('公社调用运输款'+requisition+'元，留收条待退。')
+  s.communeTransition.requisitionYuan=requisition
   if(!eventAt(s)){
     s.phase='cadre_debate'
     s.debate=createDebate1958Session()

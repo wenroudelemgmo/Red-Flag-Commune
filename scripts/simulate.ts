@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import * as E from '../src/engine'
-import { DEBATE_1958_FINAL_DECISIONS, MVP_EVENTS, getNextBlueprint, createDebate1958Session, getSolarTerm } from '../src/data'
+import { MVP_EVENTS, MVP_SOLAR_TERMS, CAMPAIGN_EVENTS, INITIAL_EVIDENCE_CARDS, createDebate1958Session, getSolarTerm } from '../src/data'
 import type { GameState, MapNodeId } from '../src/engine'
 
 function finite(x:unknown,path='game') {
@@ -130,132 +130,208 @@ function boundaries(){
   assert.deepEqual([result.accounts.cashYuan,result.accounts.publicAccumulationYuan,
     result.accounts.publicWelfareYuan,result.accounts.productionFeeFundYuan,result.accounts.pendingDistributionCashYuan],
     [890,680,210,0,0])
-  assert.equal(E.verifyCashFundsBalance({...s.accounts,cashYuan:2600.01}).balanced,true)
+  assert.equal(E.verifyCashFundsBalance({...s.accounts,cashYuan:2600.01}).balanced,false)
   assert.equal(E.verifyCashFundsBalance({...s.accounts,cashYuan:2600.02}).balanced,false)
 }
-function run(bold:boolean) {
-  let s=opening(),steps=0
-  const rows=[],projects:string[]=[]
-  const targets:(MapNodeId|null)[]=bold?['slot_education','water_reservoir','team3_terrace','water_canal']:[null,'hq_granary',null,null]
-  for(let season=0;season<4;season++){
-    assert.equal(s.phase,'assembly')
-    const p=E.getDefaultSeasonalPlan(s)
-    p.activeProjectNodeId=targets[season]
-    if(bold) Object.assign(p,{workIntensity:'rush',farmingRatio:season===1?24:62,hydraulicRatio:season===1?55:20,
-      sidelineRatio:season===1?16:13,reservePoolRatio:5})
-    else p.buyResaleGrainJin=season===0?4000:20000
-    for(const f of E.evaluateAssemblyPreview(s,p).factions){
-      if(E.evaluateAssemblyPreview(s,p).canPassLegally) break
-      s=E.persuadeFaction(s,f.id)
-    }
-    const votes=E.evaluateAssemblyPreview(s,p)
-    assert(votes.totalVotesFor>=14&&votes.totalSeats===21)
-    const before=s
-    s=E.approveAssemblyPlan(s,p)
-    assert.equal(s.phase,'season_running')
-    if(p.activeProjectNodeId){
-      const node=s.nodes[p.activeProjectNodeId]
-      assert(node.underConstruction,node.name)
-      assert.equal(E.round(before.accounts.publicAccumulationYuan-s.accounts.publicAccumulationYuan),getNextBlueprint(node)!.requiredCashYuan)
-    }
-    verify(s)
-    for(let j=0;j<(season===0?4:6);j++){
-      assert.equal(s.solarTermIndex,2+steps++)
-      if(s.solarTermIndex===14) assert.equal(s.provinceTitle,'广西僮族自治区')
-      s=E.stepSolarTerm(s)
-      verify(s)
-      if(season===0) assert(s.population.cohorts.every(c=>c.daysOfFoodLeft>=14))
-      if(s.phase==='event_modal'){
-        const i=s.solarTermIndex
-        if(i===23) checkEvidence(s)
-        const k=bold?(i===7||i===22?1:0):(i===17?2:i===14?1:0)
-        for(const index of s.activeEvent!.choices.keys()) if(index!==k) resolve(s,index,true)
-        s=resolve(s,k)
-      }
-    }
-    if(season===0){
-      assert.equal(s.phase,'autumn_ledger')
-      assert.equal(s.lastSeasonReport!.cashEarnedYuan,votes.estimatedCashYuan)
-      assert(s.lastSeasonReport!.grainProducedJin>votes.estimatedGrainJin*.95)
-      const plan=E.getDefaultAutumnSettlementPlan(s)
-      plan.basicRationRatio=bold?.65:.9
-      plan.accumulationRate=bold?.08:.03
-      plan.collectiveReserveAddJin=bold?2000:12000
-      for(const auditChoice of ['thorough_check','partial_writeoff','cover_up'] as const){
-        const test=E.executeAutumnSettlement(s,{...plan,auditChoice,cadreSubsidyRate:.03})
-        verify(test)
-        assert(test.lastAutumnReport?.cadreSubsidyViolation)
-        assert.equal(test.accounts.custodyDiscrepancyUnresolved,auditChoice!=='thorough_check')
-        const low=structuredClone(s)
-        E.spendGeneralCash(low.accounts,low.accounts.pendingDistributionCashYuan+1499)
-        verify(low)
-        const short=E.executeAutumnSettlement(low,{...plan,auditChoice,taxAndQuotaPaidJin:0})
-        verify(short)
-        assert.equal(short.accounts.productionFeeFundYuan,0)
-        assert(short.accounts.payablesYuan>=2.18)
-      }
-      const preview=E.previewAutumnSettlement(s,plan)
-      s=E.executeAutumnSettlement(s,plan)
-      assert.deepEqual(s.lastAutumnReport,preview)
-      assert.equal(E.executeAutumnSettlement(s,plan),s)
-      verify(s)
-    }
-    const a=s.accounts,r=s.lastSeasonReport!,b=E.verifySevenAccountsBalance(a)
-    assert(s.population.cohorts.every(c=>c.daysOfFoodLeft>0))
-    projects.push(...r.completedUpgrades)
-    rows.push({季度:r.seasonLabel,实收斤:r.grainProducedJin,可拨斤:Math.round(s.granary.edibleGrainJin),
-      现金:a.cashYuan,公积:a.publicAccumulationYuan,公益:a.publicWelfareYuan,元每劳动日:a.lastWorkdayValueYuan.toFixed(4),
-      积极性:s.morale,信任:s.trust,疲劳:E.round(s.population.fatigue),弱户天:Math.floor(s.population.cohorts[2].daysOfFoodLeft),
-      五保天:Math.floor(s.population.cohorts[3].daysOfFoodLeft),验收:r.completedUpgrades.join('、')||'无',七账差额:b.diff,
-      试算:b.balanced?'平衡':'不平'})
-    if(s.phase==='season_summary') s=E.continueFromSeasonSummary(s)
-    verify(s)
-  }
-  console.log(bold?'激进冬修基建派':'保守保粮稳健派')
-  console.table(rows)
-  assert.equal(steps,22)
-  assert.equal(s.phase,'commune_transition')
-  assert.equal(s.harvest.lateRiceActualJin,0)
-  const early=s.granary.batches.filter(batch=>batch.crop==='early_rice')
-  assert(early.some(batch=>batch.id==='early-first'))
-  assert.equal(E.round(early.reduce((n,b)=>n+b.standardDryJin-b.nonEdibleMoldJin,0)),s.harvest.earlyRiceActualJin)
-  assert.equal(s.lastSeasonReport!.grainProducedJin,s.harvest.earlyRiceActualJin+s.harvest.cornSweetPotatoJin)
-  assert(s.evidenceBag.filter(c=>c.unlocked).length>=6)
-  checkEvidence(s)
-  const old=s
-  s=E.confirmCommuneTransition(s)
-  assert.deepEqual(s.accounts,old.accounts)
-  assert.deepEqual(s.granary,old.granary)
-  verify(s)
-  if(s.activeEvent) s=resolve(s,bold?0:1)
-  assert.equal(s.triggeredEventIds.length,MVP_EVENTS.length)
-  for(let i=0;i<30&&s.debate?.stage==='intro';i++) s=E.advanceDebateIntro(s)
-  assert.equal(s.debate?.stage,'cross_exam')
-  let miss=s
-  for(let i=0;i<20&&!miss.gameOver;i++) miss=E.presentEvidenceToTestimony(miss,'ev_h_policy_docs')
-  assert.equal(miss.gameOver?.code,'political_removal')
-  for(const [i,t] of s.debate!.testimonies.entries()){
-    const card=s.evidenceBag.find(c=>c.unlocked&&t.validEvidenceIds.includes(c.id))
-    assert(card,t.id)
-    s=E.pressCurrentTestimony(E.selectDebateTestimony(s,i))
-    assert.equal(s.debate!.lastFeedback.type,'press')
-    s=E.presentEvidenceToTestimony(s,card.id)
-    assert.equal(s.debate!.lastFeedback.type,'hit')
-    assert.equal(E.presentEvidenceToTestimony(s,card.id),s)
-    verify(s)
-  }
-  assert.equal(s.debate!.stage,'final_sign')
-  s=E.signDebateDecision(s,bold?'truthful_hold':'staged_reweigh')
-  verify(s)
-  assert.equal(s.phase,'mvp_epilogue')
-  console.log('验收工程',projects.join('、'),'攻破',s.debate!.testimonies.filter(t=>t.broken).length,
-    '信服度',s.debate!.persuasion,DEBATE_1958_FINAL_DECISIONS.find(d=>d.id===s.debate!.selectedDecisionId)!.title,s.phase)
-  return s
-}
+
 boundaries()
-const a=run(true),b=run(false)
-assert(a.accounts.ytdObligatoryLaborDays>b.accounts.ytdObligatoryLaborDays+2000)
-assert(b.granary.capacityMaxJin>a.granary.capacityMaxJin)
-assert(Math.abs(a.population.fatigue-b.population.fatigue)>10)
-assert(a.trialPlot.completed&&!b.trialPlot.completed)
-console.log('通过：两局各22节气，现金与七账逐步差额均为0.00元，四类户群不断粮，数值有限，策略分化，均已签字。')
+for(const term of MVP_SOLAR_TERMS)assert.deepEqual(getSolarTerm(term.index),term)
+assert(INITIAL_EVIDENCE_CARDS.length>=18)
+for(const event of [...MVP_EVENTS,...CAMPAIGN_EVENTS]){
+  for(const choice of event.choices)assert(!/史实注|木桶效应|时代锁|代价：|收获：|证据卡|MVP|系统机制|空槽|空坪|预留地|防微操/.test(choice.label+choice.hint))
+}
+for(let year=1957;year<=1983;year++){
+  for(const season of ['spring','summer','autumn','winter'] as const){
+    for(let step=0;step<6;step++){
+      const t=E.getSolarTermForYearSeason(year,season,step)
+      assert.equal(t.year,year+Number(season==='winter'&&step>=4))
+      assert.equal(t.season,season)
+      assert.equal(t.seasonStep,step)
+      assert(t.day>0&&t.day<=31)
+    }
+  }
+}
+function campaign(strategy:0|1|2){
+  const ambitious=strategy===0,reckless=strategy===2
+  const projects:MapNodeId[]=ambitious?
+    ['slot_education','water_reservoir','team3_terrace','water_canal','slot_industry','slot_medical','hq_granary',
+     'team2_slope','team1_valley','slot_industry','water_reservoir','slot_education','slot_medical','team3_terrace',
+     'team4_forestry','team2_slope','slot_industry','water_reservoir','water_canal','slot_education']:
+    reckless?['slot_industry']:['hq_granary','water_reservoir','water_canal','team3_terrace','slot_medical','slot_education',
+    'team2_slope','team1_valley','team4_forestry','water_reservoir','slot_medical','slot_education','team3_terrace','slot_industry']
+  let s=opening(),steps=0,operations=0,debates=0,seasons=0,gaps=0
+  const chapters=new Set<number>(),built:string[]=[]
+  const apply=(next:GameState)=>{
+    assert.notEqual(next===s,true,'操作未生效 '+[s.year,s.season,s.phase,s.solarTermIndex,new Error().stack?.split('\n')[2]])
+    s=next
+    operations++
+    verify(s)
+    assert(s.evidenceBag.every(c=>!c.unlocked||c.earliestValidYear<=s.year))
+    assert.equal(s.accounts.inventoryValueYuan>=s.materialBookValue,true)
+    assert(operations<600)
+  }
+  while(s.phase!=='final_archive'){
+    switch(s.phase){
+      case 'assembly':{
+        chapters.add(s.campaignChapterIndex)
+        assert.equal(s.solarTermIndex,E.featuredSeasons[seasons].index+(seasons?0:2))
+        seasons++
+        if(s.yearCarryoverReport){
+          gaps++
+          assert.equal(s.yearCarryoverReport.summaryLines.length,(s.solarTermIndex-E.featuredSeasons[seasons-2].index)/6-1)
+        }
+        if(s.year===1957)assert.equal(E.purchaseSupplyItem(s,'hand_tractor'),s)
+        if(s.year===1959){
+          if(s.season==='summer')apply(E.setCanteenPolicy(s,ambitious?'melon_veg_sub':'ration_ticket'))
+          if(s.season==='autumn'&&!reckless)apply(E.setYieldReportMode(s,'conceal_ration'))
+        }
+        if(s.year===1962){
+          const cash=s.accounts.cashYuan
+          apply(E.executeSixtyArticlesReform(s))
+          assert.equal(s.accounts.cashYuan,E.round(cash+360))
+          assert.equal(E.executeSixtyArticlesReform(s),s)
+        }
+        if(s.year===1964&&s.season==='spring'){
+          const mill=E.purchaseSupplyItem(s,'electric_mill')
+          verify(mill)
+          assert.equal(mill.population.waterMillFreedWomen,150)
+          assert.equal(mill.machinery.permits.electricMill,0)
+          assert.equal(E.purchaseSupplyItem(mill,'electric_mill'),mill)
+          assert.equal(s.machinery.electricMill,false)
+          const pump=E.purchaseSupplyItem(s,'diesel_pump')
+          verify(pump)
+          assert.equal(pump.machinery.dieselPumps,1)
+          assert.equal(E.purchaseSupplyItem(pump,'diesel_pump'),pump)
+        }
+        if(s.year===1965)apply(E.executeFourCleanupsAudit(s,!reckless))
+        if(s.act===3||s.act===4)if(!reckless)apply(E.holdZhugeliangMeeting(s))
+        if(s.year===1968&&reckless)apply(E.advanceYouthAction(s,'direct_promote'))
+        if(s.year===1969&&!reckless)apply(E.advanceYouthAction(s,'assign_posts'))
+        if(s.year===1971&&!reckless)apply(E.adoptDwarfCultivarAndBaseFert(s))
+        if(s.year===1971&&ambitious){
+          const capacity=E.fieldWork(s,s.currentPlan,false).availableFarmUnits
+          apply(E.purchaseSupplyItem(s,'hand_tractor'))
+          assert(E.fieldWork(s,s.currentPlan,false).availableFarmUnits>capacity)
+          assert.equal(E.purchaseSupplyItem(s,'hand_tractor'),s)
+          apply(E.purchaseSupplyItem(s,'sup_bulk_fertilizer_cement'))
+        }
+        if(s.year===1976&&ambitious)apply(E.purchaseSupplyItem(s,'sup_hand_tractor'))
+        const plan=E.getDefaultSeasonalPlan(s)
+        if(s.act>=2)plan.laborSystem=strategy===1?'dazhai':reckless?'fixed_eval':'quota'
+        plan.activeProjectNodeId=projects[seasons-1]??null
+        for(const f of E.evaluateAssemblyPreview(s,plan).factions){
+          if(E.evaluateAssemblyPreview(s,plan).canPassLegally)break
+          apply(E.persuadeFaction(s,f.id))
+        }
+        assert(E.evaluateAssemblyPreview(s,plan).canPassLegally,JSON.stringify([s.year,s.season,s.morale,s.trust,s.population.fatigue]))
+        apply(E.approveAssemblyPlan(s,plan))
+        if(plan.activeProjectNodeId)assert(s.nodes[plan.activeProjectNodeId].underConstruction,JSON.stringify([s.year,plan.activeProjectNodeId,s.population.literacyRate,s.accounts.publicAccumulationYuan]))
+        if(s.year===1963&&ambitious)for(const id of ['trial_work','quality_inspection','democratic_pairing','streamline_admin'] as const){
+          apply(E.applyQuotaPatch(s,id))
+          assert.equal(E.applyQuotaPatch(s,id),s)
+        }
+        break
+      }
+      case 'season_running':{
+        if(s.youth.arrived&&!s.youth.transformed&&s.youth.integrationProgress<100)apply(E.advanceYouthAction(s,'field_integration'))
+        if(strategy===1&&s.currentPlan.laborSystem==='dazhai'&&s.cadreTrack.cadreFieldLaborDaysThisSeason&&s.dazhaiCycle!=='yearly')
+          apply(E.tuneDazhaiReviewCycle(s,E.cycles[E.cycles.indexOf(s.dazhaiCycle)+1]))
+        const old=s
+        apply(E.stepSolarTerm(s))
+        for(const n of Object.values(s.nodes))if(n.level>old.nodes[n.id].level)built.push(n.name)
+        steps++
+        break
+      }
+      case 'event_modal':{
+        const choices=s.activeEvent!.choices
+        const choice=reckless&&s.year>=1959?choices.at(-1)!:choices[0]
+        apply(E.resolveEventChoice(s,choice.id))
+        assert.equal(s.lastEventFeedback?.outcomeText,choice.outcomeText)
+        break
+      }
+      case 'commune_transition':apply(E.confirmCommuneTransition(s));break
+      case 'cadre_debate':{
+        debates++
+        const d=s.debate!
+        assert.equal(s.year,Number(d.debateKey.split('_')[1]))
+        if(d.debateKey==='debate_1958_leap')checkEvidence(s)
+        while(s.debate!.stage==='intro')apply(E.advanceDebateIntro(s))
+        assert.equal(E.signDebateDecision(s,'truthful_hold'),s)
+        for(const [i,t] of d.testimonies.entries()){
+          const card=s.evidenceBag.find(c=>c.unlocked&&t.validEvidenceIds.includes(c.id))
+          if(!card)continue
+          apply(E.selectDebateTestimony(s,i))
+          apply(E.pressCurrentTestimony(s))
+          apply(E.presentEvidenceToTestimony(s,card.id))
+          assert.equal(s.debate!.lastFeedback.type,'hit')
+        }
+        apply(E.signDebateDecision(s,reckless?'staged_reweigh':'truthful_hold'))
+        if(d.debateKey==='debate_1967_spring_plow'){
+          const verdict={embezzler:'repay',veteran_captain:'reinstate',clan_frameup:'exonerate',antiViolenceEnforced:true} as const
+          assert.equal(E.executeMassVerdict(s,{...verdict,antiViolenceEnforced:false}).gameOver?.code,'violence_chaos')
+          apply(E.executeMassVerdict(s,verdict))
+          assert.equal(E.executeMassVerdict(s,verdict),s)
+        }
+        break
+      }
+      case 'season_summary':apply(E.continueFromSeasonSummary(s));break
+      case 'autumn_ledger':{
+        const plan=E.getDefaultAutumnSettlementPlan(s)
+        plan.accumulationRate=ambitious?.08:reckless?.01:.045
+        plan.basicRationRatio=reckless?.7:.9
+        if(reckless)plan.auditChoice='cover_up'
+        const expected=E.previewAutumnSettlement(s,plan)
+        apply(E.executeAutumnSettlement(s,plan))
+        assert.deepEqual(s.lastAutumnReport,expected)
+        break
+      }
+      case 'act5_disposal':{
+        assert.equal(E.executeAct5Cut4FinalAssembly(s,'split_household'),s)
+        apply(E.executeAct5Cut1LandSplit(s))
+        assert.equal(E.executeAct5Cut1LandSplit(s),s)
+        if(reckless){
+          assert.equal(E.executeAct5Cut2FactoryDisposal(s,'keep_collective'),s)
+          const contracted=E.executeAct5Cut2FactoryDisposal(s,'contract_director')
+          verify(contracted)
+          const signed=E.executeAct5Cut3WelfareDirectives(contracted,{fiveGuarantee:'stop_support',medicalStation:'dissolve',reservoirDredging:'unmaintained'})
+          verify(signed)
+          const branch=E.executeAct5Cut4FinalAssembly(signed,'split_household')
+          verify(branch)
+          assert.equal(branch.disposalAct5.endingId,'hollow_factory_privatized')
+        }
+        const before=s
+        apply(E.executeAct5Cut2FactoryDisposal(s,ambitious?'keep_collective':reckless?'sell_divide':'contract_director'))
+        if(reckless){
+          assert(s.disposalAct5.distributedYuan!>0)
+          assert.equal(s.accounts.cashYuan,before.accounts.cashYuan)
+          assert.equal(s.accounts.fixedAssetsYuan,E.round(before.accounts.fixedAssetsYuan-before.industrialBookValue))
+        }
+        apply(E.executeAct5Cut3WelfareDirectives(s,{fiveGuarantee:reckless?'stop_support':'household_levy',
+          medicalStation:reckless?'dissolve':'private_clinic',reservoirDredging:reckless?'unmaintained':'water_fee'}))
+        assert.equal(s.accounts.publicWelfareYuan,0)
+        apply(E.executeAct5Cut4FinalAssembly(s,ambitious?'unified_collective':'split_household'))
+        break
+      }
+      default:throw Error(s.phase)
+    }
+  }
+  assert.equal(chapters.size,16)
+  assert.equal(steps,E.featuredSeasons.length*6-2)
+  assert.equal(debates,4)
+  assert.equal(s.year,1983)
+  assert.equal(s.triggeredEventIds.length,MVP_EVENTS.length+CAMPAIGN_EVENTS.length)
+  assert.equal(s.campaignChapterIndex,15)
+  assert.equal(E.executeAct5Cut4FinalAssembly(s,'split_household'),s)
+  assert(s.fourCleanups.completed&&s.massVerdictCompleted&&s.youth.transformed)
+  assert.equal(s.fourCleanups.penaltiesApplied.length>0,reckless)
+  if(ambitious)assert(s.machinery.handTractors>=2&&s.population.waterMillFreedWomen===150)
+  assert.deepEqual(E.restoreCampaignSave(JSON.parse(JSON.stringify(s))),s)
+  const d=s.disposalAct5
+  assert(Object.values(d.legacyDimensions!).every(v=>v>=0&&v<=100))
+  console.log(['激进水利工业派','稳健保粮集体派','短视折卖失衡派'][strategy],{steps,seasons,operations,gaps,debates,built:built.length,
+    cash:s.accounts.cashYuan,trust:s.trust,ending:d.endingId,...d.legacyDimensions})
+  assert.equal(d.endingId,['unified_township_enterprise','sturdy_water_migration','fragmented_decline'][strategy])
+  return d.endingId
+}
+assert.equal(new Set([campaign(0),campaign(1),campaign(2)]).size,3)
+console.log('三局封账，现金差额 0.00 元，七账差额 0.00 元。')

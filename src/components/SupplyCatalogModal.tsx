@@ -3,15 +3,19 @@ import { Hammer, ScrollText, Store, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 import { getNextBlueprint, SUPPLY_CATALOG } from '../data';
 import { RectStamp } from './RedSeal';
+import { transact } from './EraPoliciesModal';
 
 /**
  * 【基建与供销】综合账册弹窗（对应底部桌面主菜单第 3 按钮）
- * 1. 农田水利与社队基建总览
- * 2. 乡供销社与县农机站物资名录（100% 实境口吻，绝无“时代锁/第1阶段/灰显锁定”等黑话）
+ * 1. 农田水利与社队基建总览（仅展示已建成、在建中与当前时代可立项的工程，不泄露未来阶段与预留地）
+ * 2. 乡供销社当期物资名录（仅展示当期可调拨货目，绝不剧透未解锁物资）
  * 3. 大队日常记事簿
  */
 export const SupplyCatalogModal: React.FC = () => {
   const game = useGameStore((s) => s.game);
+  const purchase = useGameStore(s=>s.purchaseSupplyItem);
+  const {machinery:m,accounts:a} = game;
+  const p = m.permits;
   const open = useGameStore((s) => s.infraSupplyModalOpen);
   const initialTab = useGameStore((s) => s.infraSupplyInitialTab);
   const setOpen = useGameStore((s) => s.setInfraSupplyModalOpen);
@@ -25,11 +29,18 @@ export const SupplyCatalogModal: React.FC = () => {
   if (!open) return null;
 
   const currentItems = SUPPLY_CATALOG.filter(
-    (item) => item.unlockEra <= game.industrialEra && item.unlockYear <= game.year,
+    (item) => game.act < 5 && item.unlockEra <= game.industrialEra && item.unlockYear <= game.year,
   );
-  const unavailableItems = SUPPLY_CATALOG.filter(
-    (item) => item.unlockEra > game.industrialEra || item.unlockYear > game.year,
-  );
+  const visibleInfraEntries = Object.values(game.nodes)
+    .map((node) => {
+      const bp = getNextBlueprint(node);
+      const availableBp = game.act<5 && bp && bp.requiredEra <= game.industrialEra ? bp : null;
+      return { node, bp, availableBp };
+    })
+    .filter(
+      ({ node, availableBp }) =>
+        node.level > 0 || node.underConstruction || Boolean(availableBp),
+    );
 
   return (
     <div className="fixed inset-0 z-50 bg-black/68 backdrop-blur-[1.5px] flex items-center justify-center p-4">
@@ -57,7 +68,7 @@ export const SupplyCatalogModal: React.FC = () => {
             { id: 'infra', label: '农田水利与基建', icon: Hammer },
             { id: 'supply', label: '供销社物资名录', icon: Store },
             { id: 'journal', label: '大队日常记事簿', icon: ScrollText },
-          ].map((tab) => {
+          ].filter(tab=>game.act<5 || tab.id!=='supply').map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
@@ -89,8 +100,7 @@ export const SupplyCatalogModal: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {Object.values(game.nodes).map((node) => {
-                  const bp = getNextBlueprint(node);
+                {visibleInfraEntries.map(({ node, bp, availableBp }) => {
                   const pct =
                     node.underConstruction && node.constructionRequired > 0
                       ? Math.min(
@@ -98,7 +108,14 @@ export const SupplyCatalogModal: React.FC = () => {
                           Math.round((node.constructionProgress / node.constructionRequired) * 100),
                         )
                       : 0;
-                  const waitFutureMaterial = Boolean(bp && bp.requiredEra > game.industrialEra);
+                  const isUnbuiltProject = node.level === 0 && !node.underConstruction;
+                  const isFirstBuildInProgress = node.level === 0 && node.underConstruction;
+                  const cardTitle =
+                    isUnbuiltProject && availableBp
+                      ? `筹建：${availableBp.name}`
+                      : isFirstBuildInProgress && bp
+                        ? `在建：${bp.name}`
+                        : node.name;
 
                   return (
                     <div
@@ -107,15 +124,27 @@ export const SupplyCatalogModal: React.FC = () => {
                     >
                       <div>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-sm text-[#221A12]">{node.name}</span>
-                          <span className="text-[11px] font-mono text-[#5C5243]">
-                            完好 {Math.round(node.durability)}%
-                          </span>
+                          <span className="font-bold text-sm text-[#221A12]">{cardTitle}</span>
+                          {isUnbuiltProject ? (
+                            <span className="text-[11px] font-bold text-[#2F6846] shrink-0">
+                              当期可筹建
+                            </span>
+                          ) : isFirstBuildInProgress ? (
+                            <span className="text-[11px] font-bold text-[#2F6846] shrink-0">
+                              正在动工
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-mono text-[#5C5243] shrink-0">
+                              完好 {Math.round(node.durability)}%
+                            </span>
+                          )}
                         </div>
                         {node.underConstruction ? (
                           <div className="mt-2 space-y-1">
                             <div className="flex justify-between text-[11px] text-[#2F6846] font-bold">
-                              <span>正在赶工建设</span>
+                              <span>
+                                {node.level > 0 && bp ? `正在扩建：${bp.name}` : '正在赶工建设'}
+                              </span>
                               <span className="font-mono">{pct}%</span>
                             </div>
                             <div className="h-2 bg-[#E3D6B8] rounded-full overflow-hidden">
@@ -125,32 +154,33 @@ export const SupplyCatalogModal: React.FC = () => {
                               />
                             </div>
                           </div>
-                        ) : bp ? (
+                        ) : isUnbuiltProject && availableBp ? (
+                          <p className="mt-1.5 text-xs text-[#4A3F31] font-fangsong leading-snug">
+                            {availableBp.description}
+                          </p>
+                        ) : availableBp ? (
                           <div className="mt-1.5 text-xs space-y-1">
-                            <div className="font-bold text-[#1B365D]">下步拟建：{bp.name}</div>
+                            <div className="font-bold text-[#1B365D]">
+                              下步拟建：{availableBp.name}
+                            </div>
                             <p className="text-[#4A3F31] font-fangsong leading-snug">
-                              {bp.description}
+                              {availableBp.description}
                             </p>
                           </div>
                         ) : (
                           <p className="mt-1.5 text-xs text-[#5C5243] font-fangsong">
-                            已按社里规划建成齐备。
+                            当前已修缮投入使用，完好度 {Math.round(node.durability)}%。
                           </p>
                         )}
                       </div>
 
-                      {bp && !node.underConstruction && (
+                      {availableBp && !node.underConstruction && (
                         <div className="pt-2 border-t border-[#8C7451]/30 flex items-center justify-between text-[11px]">
                           <span className="font-mono text-[#7A4E2D]">
-                            料款 ¥{bp.requiredCashYuan} · 义务工 {bp.requiredLaborDays} 日
+                            料款 ¥{availableBp.requiredCashYuan} · 义务工{' '}
+                            {availableBp.requiredLaborDays} 日
                           </span>
-                          <span
-                            className={
-                              waitFutureMaterial ? 'text-[#8F1E1B]' : 'text-[#2F6846] font-bold'
-                            }
-                          >
-                            {waitFutureMaterial ? '县里尚未配发机电水泥' : '季初大会可排工'}
-                          </span>
+                          <span className="text-[#2F6846] font-bold">季初大会可排工</span>
                         </div>
                       )}
                     </div>
@@ -163,8 +193,16 @@ export const SupplyCatalogModal: React.FC = () => {
           {/* 页签二：乡供销社物资名录 */}
           {activeTab === 'supply' && (
             <div className="space-y-4">
-              <div className="p-3 bg-[#EFE4C7] border-l-4 border-[#B92B27] text-xs text-[#3A2F23] font-fangsong leading-relaxed">
-                眼下是 <strong>{game.year} 年</strong>，县农机站尚未向山区配发拖拉机和电灌站，乡供销社主供铁木农具、龙骨水车与凭批条调拨的平价返销粮。大田增产主要靠修渠积肥、良种与精耕细作；返销粮可在季初代表大会或秋收大账本中申购。
+              <div className="p-3 bg-[#EFE4C7] border-l-4 border-[#B92B27] text-sm leading-relaxed sm:sticky sm:top-0 z-10">
+                <strong>公积金 ¥{a.publicAccumulationYuan.toFixed(2)}　生产费 ¥{a.productionFeeFundYuan.toFixed(2)}　待分 ¥{a.pendingDistributionCashYuan.toFixed(2)}</strong>
+                <p>计划批条　步犁 {Number(!!game.storyFlags.plow_permit)} · 返销粮 {game.storyFlags.resale_frozen?0:game.granary.resaleQuotaAvailableJin} 斤
+                  {game.year>=1958 && ` · 化肥 ${p.fertilizer}`}
+                  {game.industrialEra>=2 && ` · 抽水机 ${p.pump} · 电碾 ${p.electricMill}`}
+                  {game.industrialEra>=3 && ` · 拖拉机 ${p.tractor} · 水泥 ${p.cement}`}</p>
+                <p>在册物资　农具 {m.improvedPlows} · 水车 {m.waterwheels} 架
+                  {game.year>=1958 && ` · 化肥 ${+m.fertilizerStockTons.toFixed(2)} 吨`}
+                  {game.industrialEra>=2 && ` · 抽水机 ${m.dieselPumps} · 电碾 ${Number(m.electricMill)} · 脱粒机 ${m.threshers}`}
+                  {game.industrialEra>=3 && ` · 拖拉机 ${m.handTractors} 台 · 水泥 ${m.cementStockTons} 吨`}</p>
               </div>
 
               <div className="space-y-2">
@@ -173,7 +211,18 @@ export const SupplyCatalogModal: React.FC = () => {
                   <RectStamp text="凭信调拨" />
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {currentItems.map((item) => (
+                  {currentItems.map((item) => {
+                    const id=item.id, tractor=id.endsWith('tractor'), cement=id.endsWith('cement');
+                    const capital = item.category==='machinery'||cement;
+                    const reason = id==='sup_electric_mill' && m.electricMill ? '已经安装'
+                      : tractor && game.nodes.slot_industry.level<2 ? '须先建成机电加工坊'
+                      : item.requiresPermit && ((tractor && !p.tractor) || (cement && !p.cement) ||
+                        (item.category==='fertilizer' && !p.fertilizer) || (id.endsWith('pump') && !p.pump) ||
+                        (id==='sup_double_plow' && !game.storyFlags.plow_permit) || (id==='sup_electric_mill' && !p.electricMill) ||
+                        (id==='sup_resale_grain' && (game.storyFlags.resale_frozen || game.granary.resaleQuotaAvailableJin<5000))) ? '批条不足'
+                      : capital ? a.publicAccumulationYuan<item.priceYuan ? '公积金不足' : ''
+                      : Math.round((a.productionFeeFundYuan+a.pendingDistributionCashYuan)*100)<item.priceYuan*100 ? '周转款不足' : '';
+                    return (
                     <div
                       key={item.id}
                       className="p-3 rounded-sm border bg-[#FCF8EC] border-[#8C7451]"
@@ -181,40 +230,19 @@ export const SupplyCatalogModal: React.FC = () => {
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-sm text-[#221A12]">{item.name}</span>
                         <span className="font-mono text-xs font-bold text-[#7A4E2D]">
-                          参考 ¥{item.priceYuan}
+                          ¥{item.priceYuan}
                         </span>
                       </div>
                       <p className="text-xs text-[#4A3F31] mt-1 leading-relaxed font-fangsong">
                         {item.description}
                       </p>
-                      <div className="mt-1.5 text-[11px] text-[#2F6846] font-bold">
-                        {item.lockReason}
+                      <div className="mt-2 text-xs text-[#2F6846] font-bold flex items-center justify-between">
+                        {capital?'公积金':'待分款、生产费'} · {item.requiresPermit?'凭批条':'凭介绍信'}
+                        <button disabled={!!reason} className="btn-red-seal px-3 py-2 disabled:opacity-60"
+                          onClick={()=>transact(()=>purchase(item.id),tractor?'tractor_soft':'stamp')}>{reason || '凭条购置'}</button>
                       </div>
                     </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-2 pt-2">
-                <div className="flex items-center justify-between pb-1 border-b border-[#8C7451]/50">
-                  <h3 className="font-bold text-sm text-[#6B5B45]">县农机站暂未向山区配发的农机化肥</h3>
-                  <span className="text-xs text-[#7A6B54] font-fangsong">暂缺货源与电网</span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                  {unavailableItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className="p-3 rounded-sm border border-dashed border-[#9E917A] bg-[#E5DDC9]/75 opacity-80"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-sm text-[#4A3F31]">{item.name}</span>
-                        <span className="font-mono text-xs text-[#7A6B54]">暂不配发</span>
-                      </div>
-                      <p className="text-xs text-[#5C5243] mt-1 leading-relaxed font-fangsong">
-                        {item.lockReason}
-                      </p>
-                    </div>
-                  ))}
+                  );})}
                 </div>
               </div>
             </div>

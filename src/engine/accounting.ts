@@ -16,7 +16,7 @@ export function verifyCashFundsBalance(a:SevenAccountsState) {
   const totalCash=a.cashYuan
   const sumFunds=round(a.publicAccumulationYuan+a.publicWelfareYuan+a.productionFeeFundYuan+a.pendingDistributionCashYuan)
   const diff=round(totalCash-sumFunds)
-  return {totalCash,sumFunds,diff,balanced:Math.abs(diff)<=.01}
+  return {totalCash,sumFunds,diff,balanced:diff===0}
 }
 
 export function receiveCash(a:SevenAccountsState,amount:number) {
@@ -49,12 +49,13 @@ export function verifySevenAccountsBalance(a:SevenAccountsState) {
     a.publicWelfareYuan+a.fixedFundYuan+a.payablesYuan)
   const rightTotal=round(a.cashYuan+a.inventoryValueYuan+a.fixedAssetsYuan+a.receivablesYuan)
   const diff=round(leftTotal-rightTotal)
-  return {leftTotal,rightTotal,diff,balanced:Math.abs(diff)<=.02}
+  return {leftTotal,rightTotal,diff,balanced:diff===0}
 }
 
 export function assertBalances(a:SevenAccountsState) {
   const cash=verifyCashFundsBalance(a),books=verifySevenAccountsBalance(a)
-  if(cash.diff!==0||books.diff!==0||Math.min(a.publicAccumulationYuan,a.publicWelfareYuan,
+  if(Object.values(a).some(x=>typeof x==='number'&&!Number.isFinite(x))||
+    cash.diff!==0||books.diff!==0||Math.min(a.fixedAssetsYuan,a.fixedFundYuan,a.inventoryValueYuan,a.publicAccumulationYuan,a.publicWelfareYuan,
     a.productionFeeFundYuan,a.pendingDistributionCashYuan)<0)
     throw new Error('请复核账目，现金差 '+cash.diff+' 元，七账差 '+books.diff+' 元。')
 }
@@ -77,7 +78,7 @@ export function stock(s:GameState) {
 export function issue(s:GameState,jin:number) {
   const a=s.accounts,g=s.granary
   if(jin<0||jin>g.edibleGrainJin+1e-6) throw new RangeError('超出可食库存')
-  const cost=round(a.inventoryValueYuan*jin/(stock(s)||1))
+  const cost=round((a.inventoryValueYuan-s.materialBookValue)*jin/(stock(s)||1))
   g.edibleGrainJin=Math.max(0,g.edibleGrainJin-jin)
   a.inventoryValueYuan=round(a.inventoryValueYuan-cost)
   a.incomeDistributionYuan=round(a.incomeDistributionYuan-cost)
@@ -85,6 +86,7 @@ export function issue(s:GameState,jin:number) {
   return cost
 }
 export function buyGrain(s:GameState,request:number) {
+  if(s.storyFlags.resale_frozen)return 0
   const a=s.accounts,g=s.granary
   const available=round(a.pendingDistributionCashYuan+a.productionFeeFundYuan)
   const unit=prices.resale_grain_buy
@@ -112,11 +114,16 @@ export function checkFailure(s:GameState):GameState {
   return s
 }
 
-function settle(state:GameState,p:AutumnSettlementPlan) {
+export function settle(state:GameState,p:AutumnSettlementPlan) {
   const s=structuredClone(state), a=s.accounts,g=s.granary,h=s.harvest
   const warnings:string[]=[]
   const audit=s.pendingAuditCase
-  if(audit&&!audit.resolved){
+  if(s.year===1959&&s.yieldReportMode==='conceal_ration'){
+    s.politicalRisk=clamp(s.politicalRisk+12)
+    a.auditRiskScore=clamp(a.auditRiskScore+12)
+    s.storyFlags.dual_ledger=true
+  }
+  if(audit&&!audit.resolution){
     const thorough=p.auditChoice==='thorough_check',cover=p.auditChoice==='cover_up'
     audit.resolution=p.auditChoice
     audit.resolved=thorough
@@ -164,6 +171,7 @@ function settle(state:GameState,p:AutumnSettlementPlan) {
   const base=Math.max(0,a.ytdLaborDaysTotal-a.ytdCadreSubsidyDays)
   const rate=clamp(p.cadreSubsidyRate,CADRE_SUBSIDY_MAX_RATIO)
   const violation=p.cadreSubsidyRate>CADRE_SUBSIDY_MAX_RATIO
+  if(violation)s.storyFlags.subsidy_excess=true
   if(violation) warnings.push('社务补贴超限，实发已按总劳动日的2%封顶。')
   a.ytdCadreSubsidyDays=Math.min(calculateMaxCadreSubsidyDays(base),Math.floor(base*rate/(1-rate)))
   a.ytdLaborDaysTotal=base+a.ytdCadreSubsidyDays
@@ -192,20 +200,23 @@ function settle(state:GameState,p:AutumnSettlementPlan) {
   a.incomeDistributionYuan=round(a.incomeDistributionYuan+subsidy)
   assertBalances(a)
   const before=s.population.cohorts
-  const after=updateHouseholdCohortsGrain(before,0,grain-aid,Math.max(.5,clamp(p.basicRationRatio,.9)),aid)
+  const pooled=s.currentPlan.laborSystem==='dazhai'&&s.trust>=70&&s.cadreTrack.cadreFieldLaborDaysThisSeason>0
+  const paired=s.currentPlan.laborSystem==='quota'&&s.quotaPatches.includes('democratic_pairing')
+  const after=updateHouseholdCohortsGrain(before,0,grain-aid,Math.max((pooled||paired) ? .85 : .5,clamp(p.basicRationRatio,.9)),aid)
   const weights=before.reduce((n,c)=>n+laborWeight(c),0)
+  const share=(c:typeof before[number])=>pooled?c.population/s.population.totalPeople:laborWeight(c)/(weights||1)
   let remaining=value,foodCost=round(cost-subsidy),shortfall=0
   const cashBudget=round(a.pendingDistributionCashYuan*.15)
   const positiveClaims=after.map((c,i)=>{
     const weakPeople=before.filter(vulnerable).reduce((n,h)=>n+h.population,0)
     const ration=c.grainOnHandJin-before[i].grainOnHandJin-(vulnerable(c)?aid*c.population/(weakPeople||1):0)
-    return Math.max(0,value*laborWeight(c)/(weights||1)-cost*ration/(grain||1))
+    return Math.max(0,value*share(c)-cost*ration/(grain||1))
   })
   const claimTotal=positiveClaims.reduce((x,y)=>x+y,0)
   let budget=cashBudget
   for(const [i,c] of after.entries()){
     const last=i===after.length-1
-    const entitlement=last?remaining:round(value*laborWeight(c)/(weights||1))
+    const entitlement=last?remaining:round(value*share(c))
     const weakPeople=before.filter(vulnerable).reduce((n,h)=>n+h.population,0)
     const ration=c.grainOnHandJin-before[i].grainOnHandJin-(vulnerable(c)?aid*c.population/(weakPeople||1):0)
     const charge=last?foodCost:round(cost*ration/(grain||1))
@@ -237,14 +248,4 @@ function settle(state:GameState,p:AutumnSettlementPlan) {
 export function previewAutumnSettlement(state:GameState,plan:AutumnSettlementPlan):AutumnSettlementReport {
   return settle(state,plan).report
 }
-export function executeAutumnSettlement(state:GameState,plan:AutumnSettlementPlan):GameState {
-  if(state.phase!=='autumn_ledger') return state
-  const {s,report}=settle(state,plan)
-  s.lastAutumnReport=report
-  s.phase='assembly'
-  s.season='winter'
-  s.solarTermIndex=6
-  s.speed=0
-  s.persuadedFactionsThisSeason=[]
-  return checkFailure(s)
-}
+export {executeAutumnSettlement} from './simulation'

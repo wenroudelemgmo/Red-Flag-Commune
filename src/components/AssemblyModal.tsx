@@ -11,7 +11,9 @@ import {
 import { useGameStore } from '../store/gameStore';
 import type { CropFocus, MapNodeId, SeasonalLaborPlan } from '../engine/types';
 import { evaluateAssemblyPreview, getDefaultSeasonalPlan } from '../engine';
-import { getNextBlueprint, getSolarTerm } from '../data';
+import { getNextBlueprint } from '../data';
+import { MeetingButton } from './EraPoliciesModal';
+import { CarryoverReport } from './SeasonSummaryAndEpilogue';
 import { RedSeal } from './RedSeal';
 import { audioManager } from '../utils/audioManager';
 
@@ -56,7 +58,6 @@ export const AssemblyModal: React.FC = () => {
 
   if (!assemblyModalOpen) return null;
 
-  const term = getSolarTerm(Math.min(game.solarTermIndex, 23));
 
   const buildableNodes = Object.values(game.nodes)
     .map((node) => ({ node, bp: getNextBlueprint(node) }))
@@ -100,7 +101,7 @@ export const AssemblyModal: React.FC = () => {
 
   return (
     <div className="fixed inset-0 z-40 bg-black/72 backdrop-blur-[1.5px] flex items-center justify-center p-3">
-      <div className="vintage-stationery w-full max-w-6xl max-h-[94vh] rounded-sm border-2 border-[#5A3A22] flex flex-col overflow-hidden">
+      <div className="vintage-stationery w-full max-w-6xl max-h-[94vh] rounded-sm border-2 border-[#5A3A22] md:flex md:flex-col overflow-y-auto">
         {/* 顶栏 */}
         <div className="bg-[#4E311C] text-[#F6EFE0] px-5 py-3 flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#2D1A0D]">
           <div>
@@ -108,13 +109,13 @@ export const AssemblyModal: React.FC = () => {
               {game.provinceTitle} · {game.brigadeName} · {isDecisionMode ? '季初社员议事' : '本季排工备忘'}
             </div>
             <h2 className="text-lg font-bold tracking-widest">
-              {term.year}年 · {SEASON_TITLE[game.season]}社员代表大会
+              {game.year}年 · {SEASON_TITLE[game.season]}社员代表大会
             </h2>
           </div>
 
           <div className="flex items-center gap-3">
             <div className="hidden md:block text-xs bg-black/28 px-3 py-1.5 rounded-sm border border-[#F5F2E9]/20 font-fangsong">
-              依合作社章程：重大排工计划须全体代表{' '}
+              重大排工计划须全体代表{' '}
               <strong className="text-[#F5C66E]">
                 三分之二以上（{preview.requiredVotes}/{preview.totalSeats} 席）
               </strong>
@@ -140,6 +141,16 @@ export const AssemblyModal: React.FC = () => {
               </div>
             )}
 
+            {isDecisionMode && <CarryoverReport/>}
+            {game.act >= 2 && game.act < 5 && <section className="docket">
+              <h3>本季劳动计酬办法</h3>
+              <div className="choices">
+                {([['quota','三定包工'],['dazhai','标兵工分自报公议'],['fixed_eval','死分活评']] as const).map(([id,label]) =>
+                  <button key={id} disabled={!isDecisionMode} aria-pressed={plan.laborSystem===id}
+                    onClick={()=>setPlan({...plan,laborSystem:id})}>{label}</button>)}
+              </div>
+              {game.year >= 1966 && <MeetingButton/>}
+            </section>}
             {/* 1. 劳力排工分配 */}
             <section className="p-3.5 bg-[#FCF8EC] border border-[#8C7451]/65 rounded-sm space-y-2.5 shadow-inner">
               <div className="flex items-center justify-between pb-1 ledger-double-ink">
@@ -192,7 +203,7 @@ export const AssemblyModal: React.FC = () => {
             </section>
 
             {/* 2. 基建项目勾选 */}
-            <section className="p-3.5 bg-[#FCF8EC] border border-[#8C7451]/65 rounded-sm space-y-2">
+            {game.act < 5 && <section className="p-3.5 bg-[#FCF8EC] border border-[#8C7451]/65 rounded-sm space-y-2">
               <h3 className="font-bold text-sm text-[#1B365D] flex items-center gap-1.5">
                 <Hammer className="w-4 h-4 text-[#7A4E2D]" /> 二、本季主抓农田水利与社队基建
               </h3>
@@ -213,6 +224,7 @@ export const AssemblyModal: React.FC = () => {
                 </button>
                 {buildableNodes.map(({ node, bp }) => {
                   const selected = plan.activeProjectNodeId === node.id;
+                  const newSite = node.level === 0 && !node.underConstruction;
                   const canAfford =
                     node.underConstruction ||
                     (game.accounts.publicAccumulationYuan >= bp.requiredCashYuan &&
@@ -232,18 +244,19 @@ export const AssemblyModal: React.FC = () => {
                     >
                       <div className="font-bold text-[#241D15] flex justify-between gap-1">
                         <span className="truncate">{bp.name}</span>
-                        <span className="font-mono text-[#7A4E2D] shrink-0">
+                        {!newSite && <span className="font-mono text-[#7A4E2D] shrink-0">
                           {node.underConstruction ? '续建' : `料款¥${bp.requiredCashYuan}`}
-                        </span>
+                        </span>}
                       </div>
                       <div className="text-[11px] text-[#5C5243] truncate font-fangsong">
-                        {node.name} · 需 {bp.requiredLaborDays} 劳动日
+                        {node.level > 0 && node.name + ' · '}需 {bp.requiredLaborDays} 劳动日
+                        {newSite && ` · 料款 ¥${bp.requiredCashYuan}`}
                       </div>
                     </button>
                   );
                 })}
               </div>
-            </section>
+            </section>}
 
             {/* 3. 劳逸节奏、妇女互助、试验田与主作 */}
             <section className="p-3.5 bg-[#FCF8EC] border border-[#8C7451]/65 rounded-sm grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -468,9 +481,8 @@ export const AssemblyModal: React.FC = () => {
                   <div className="flex justify-between">
                     <span>本季拟建工程：</span>
                     <strong className="text-[#F5C66E]">
-                      {plan.activeProjectNodeId
-                        ? game.nodes[plan.activeProjectNodeId].name
-                        : '无（专心抓田间农活）'}
+                      {buildableNodes.find(({ node }) => node.id === plan.activeProjectNodeId)?.bp.name
+                        ?? '无（专心抓田间农活）'}
                     </strong>
                   </div>
                   <div className="flex justify-between">
@@ -537,7 +549,7 @@ export const AssemblyModal: React.FC = () => {
                       <img
                         src={fac.portrait}
                         alt={fac.representativeName}
-                        className="w-full h-full object-contain"
+                        className="pixel-art w-full h-full object-contain"
                       />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -613,11 +625,11 @@ export const AssemblyModal: React.FC = () => {
 
             {isDecisionMode ? (
               <div className="flex items-center gap-2.5">
-                {!preview.canPassLegally && (
+                {!preview.canPassLegally && game.act < 3 && (
                   <button
                     onClick={() => confirmAssemblyPlan(plan, true)}
                     className="px-3.5 py-2.5 rounded-sm border border-[#B92B27] bg-[#F8E2DF] hover:bg-[#F1CCC7] text-[#8F1E1B] text-xs font-bold flex items-center gap-1.5 transition"
-                    title="未达章程三分之二票数而强令推行，社员难免心生怨气"
+                    title="由支部直接下达排工单"
                   >
                     <ShieldAlert className="w-4 h-4" />
                     <span>不等表决，强令执行</span>
