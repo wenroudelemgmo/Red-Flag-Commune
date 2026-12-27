@@ -1,0 +1,318 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+  }
+}
+
+.font-fangsong {
+  font-family: "FangSong", "STFangsong", "Noto Serif SC", "Songti SC", serif;
+}
+
+.font-kaiti {
+  font-family: "KaiTi", "STKaiti", "BiauKai", "Noto Serif SC", serif;
+}
+
+/* 复古手工草纸与信笺纹理（微弱纤维底纹 + 内阴影 + 折痕质感） */
+.paper-surface {
+  background-color: #F4ECD8;
+  background-image:
+    radial-gradient(rgba(120, 92, 54, 0.08) 1px, transparent 0),
+    linear-gradient(180deg, rgba(255, 250, 236, 0.55) 0%, rgba(232, 219, 189, 0.25) 100%),
+    url('/assets/ui/paper_ledger_tile.png');
+  background-size: 22px 22px, 100% 100%, 340px 340px;
+  box-shadow: inset 0 0 28px rgba(96, 68, 36, 0.14);
+}
+
+/* 精致双线信笺外框 */
+.vintage-stationery {
+  background-color: #F6EFE0;
+  background-image:
+    radial-gradient(rgba(120, 92, 54, 0.07) 1px, transparent 0),
+    linear-gradient(90deg, rgba(139, 108, 66, 0.04) 0%, transparent 4%, transparent 96%, rgba(139, 108, 66, 0.05) 100%),
+    url('/assets/ui/paper_ledger_tile.png');
+  background-size: 20px 20px, 100% 100%, 320px 320px;
+  box-shadow:
+    inset 0 0 36px rgba(90, 58, 34, 0.16),
+    inset 0 1px 0 rgba(255, 252, 240, 0.8),
+    0 20px 45px rgba(10, 8, 5, 0.65);
+}
+
+/* 纸页折痕线 */
+.paper-crease {
+  position: relative;
+}
+.paper-crease::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(90, 58, 34, 0.12) 15%, rgba(255, 252, 244, 0.45) 50%, rgba(90, 58, 34, 0.12) 85%, transparent);
+  pointer-events: none;
+}
+
+/* 牛皮纸档案袋质感 */
+.kraft-surface {
+  background-color: #C7A470;
+  background-image:
+    linear-gradient(135deg, rgba(255, 245, 220, 0.18), rgba(75, 50, 22, 0.22)),
+    url('/assets/ui/kraft_folder_tile.png');
+  background-size: cover, 320px 320px;
+  box-shadow: inset 0 0 24px rgba(64, 40, 16, 0.25);
+}
+
+/* 高对比度实底黑板报质感（96%+ 深墨绿实底，绝不透山影） */
+.chalkboard-surface {
+  background-color: #162820;
+  background-image:
+    linear-gradient(180deg, rgba(22, 40, 32, 0.94), rgba(18, 33, 26, 0.97)),
+    url('/assets/ui/blackboard_slate_tile.png');
+  background-size: cover, 360px 360px;
+}
+
+/* 手写草纸便签浮卡（叠加 Dots 手工草纸纹理） */
+.sticky-straw-card {
+  background-color: #F7EFDA;
+  background-image:
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 27px,
+      rgba(140, 116, 81, 0.14) 28px
+    ),
+    url('/assets/ui/straw_note_paper.png');
+  background-size: 100% 28px, 320px 320px;
+  box-shadow:
+    inset 0 0 18px rgba(108, 78, 42, 0.18),
+    0 12px 30px rgba(14, 10, 6, 0.55);
+}
+
+/* 底部桌面木纹红绸主菜单底座（叠加 Dots 老红木桌纹） */
+.wood-desk-dock {
+  background-color: #382213;
+  background-image:
+    linear-gradient(180deg, rgba(78, 50, 29, 0.72) 0%, rgba(43, 25, 13, 0.86) 100%),
+    url('/assets/ui/wood_dock_texture.png');
+  background-size: cover, 512px 128px;
+  box-shadow:
+    inset 0 1px 0 rgba(230, 198, 138, 0.35),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.55),
+    0 10px 28px rgba(0, 0, 0, 0.65);
+}
+
+/* 复古连环画人物相框 */
+.comic-portrait-frame {
+  background: radial-gradient(circle at 50% 35%, #EFE4C8 0%, #DFD0AE 100%);
+  box-shadow:
+    inset 0 0 0 2px #F7F0DE,
+    inset 0 0 14px rgba(74, 48, 24, 0.25),
+    0 4px 10px rgba(38, 25, 12, 0.22);
+}
+
+/* 拟物红章/木刻/旧票据按钮 */
+.btn-red-seal {
+  background: linear-gradient(180deg, #C6342F 0%, #A92420 100%);
+  color: #FFF8EC;
+  border: 1.5px solid #7E1714;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 210, 0.35),
+    0 2px 0 #6E1411,
+    0 4px 10px rgba(78, 16, 12, 0.32);
+  transition: transform 120ms ease, box-shadow 120ms ease, filter 120ms ease;
+}
+.btn-red-seal:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.btn-red-seal:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 2px 4px rgba(60, 10, 8, 0.45),
+    0 0.5px 0 #6E1411;
+}
+
+.btn-ink-ticket {
+  background: linear-gradient(180deg, #FCF7E8 0%, #EFE3C6 100%);
+  color: #241D16;
+  border: 1.5px solid #8A6F4B;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 250, 0.8),
+    0 2px 0 #6A5234,
+    0 3px 6px rgba(45, 30, 15, 0.14);
+  transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease, background-color 120ms ease;
+}
+.btn-ink-ticket:hover:not(:disabled) {
+  border-color: #B92B27;
+  background: linear-gradient(180deg, #FFFBF0 0%, #F5E6C4 100%);
+}
+.btn-ink-ticket:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow: inset 0 2px 4px rgba(80, 56, 28, 0.25);
+}
+
+.ledger-double-red {
+  border-bottom: 4px double #B92B27;
+}
+
+.ledger-double-ink {
+  border-bottom: 3px double #1B365D;
+}
+
+.ink-text {
+  color: #1B365D;
+}
+
+.chalk-text {
+  color: #F6F2E7;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+/* 沙盘水渠流动动画 */
+@keyframes water-flow {
+  0% {
+    stroke-dashoffset: 36;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-water-flow {
+  animation: water-flow 1.4s linear infinite;
+}
+
+.animate-water-slow {
+  animation: water-flow 3.2s linear infinite;
+}
+
+/* 农田与工地红旗微风摆动 */
+@keyframes flag-wave {
+  0%, 100% {
+    transform: skewX(0deg) scaleX(1);
+  }
+  50% {
+    transform: skewX(-7deg) scaleX(0.94);
+  }
+}
+
+.animate-flag-wave {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: flag-wave 1.8s ease-in-out infinite;
+}
+
+/* 劳作小人简笔摆动 */
+@keyframes worker-bob {
+  0%, 100% {
+    transform: translate(0px, 0px);
+  }
+  25% {
+    transform: translate(3px, -2px);
+  }
+  50% {
+    transform: translate(6px, 0px);
+  }
+  75% {
+    transform: translate(3px, -1.5px);
+  }
+}
+
+.animate-worker-bob {
+  animation: worker-bob 2.2s ease-in-out infinite;
+}
+
+/* 工程落成尘土与红绸动效 */
+@keyframes ribbon-pop {
+  0% {
+    transform: scale(0.4) translateY(12px);
+    opacity: 0;
+  }
+  25% {
+    transform: scale(1.06) translateY(-4px);
+    opacity: 1;
+  }
+  80% {
+    transform: scale(1) translateY(-10px);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.96) translateY(-20px);
+    opacity: 0;
+  }
+}
+
+.animate-ribbon-pop {
+  animation: ribbon-pop 3.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 新手引导聚光灯脉动 */
+@keyframes spotlight-ring {
+  0%, 100% {
+    box-shadow: 0 0 0 3px rgba(230, 201, 122, 0.95), 0 0 0 10px rgba(185, 43, 39, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(255, 240, 184, 1), 0 0 0 16px rgba(185, 43, 39, 0.14);
+  }
+}
+
+.animate-spotlight-ring {
+  animation: spotlight-ring 1.8s ease-in-out infinite;
+}
+
+@keyframes stamp-slam {
+  0% {
+    transform: scale(1.85) rotate(-14deg);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(0.94) rotate(-6deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(-7deg);
+    opacity: 0.94;
+  }
+}
+
+@keyframes screen-shake {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(-5px, 2px); }
+  30% { transform: translate(5px, -3px); }
+  45% { transform: translate(-4px, -2px); }
+  60% { transform: translate(4px, 2px); }
+  75% { transform: translate(-2px, 1px); }
+}
+
+.animate-stamp-slam {
+  animation: stamp-slam 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-screen-shake {
+  animation: screen-shake 0.32s ease-in-out;
+}
+
+/* Custom vintage scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(90, 58, 34, 0.1);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(90, 58, 34, 0.42);
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(185, 43, 39, 0.65);
+}
