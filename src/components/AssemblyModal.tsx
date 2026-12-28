@@ -233,7 +233,11 @@ export const AssemblyModal: React.FC = () => {
                     <button
                       key={node.id}
                       disabled={!isDecisionMode || !canAfford}
-                      onClick={() => setPlan({ ...plan, activeProjectNodeId: node.id })}
+                      aria-pressed={selected}
+                      onClick={() => {
+                        if (!selected) audioManager.playSfx('hammer',.56);
+                        setPlan({ ...plan, activeProjectNodeId: node.id });
+                      }}
                       className={`text-left p-2 rounded-sm border text-xs transition ${
                         selected
                           ? 'bg-[#FFF0D6] border-[#B92B27] ring-1 ring-[#B92B27]'

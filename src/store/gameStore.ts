@@ -207,10 +207,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   enterVillageOffice: () => {
     const fresh = createInitialGameState();
-    audioManager.playSfx('paper_flip', 0.9);
+    audioManager.playSfx('latch', 0.9);
     // 开局直接呈现 1957年秋·白露 全屏沙盘与顶栏黑板报，并触发第 1 步入职交底交互引导
     set({
-      game: { ...fresh, phase: 'assembly', speed: 0 },
+      game: { ...fresh, muted:get().game.muted, phase: 'assembly', speed: 0 },
       selectedNodeId: null,
       assemblyModalOpen: false,
       ledgerModalOpen: false,
@@ -289,7 +289,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   setSpeed: (speed) => {
     const { game, tutorialStep, tutorialDismissed } = get();
-    audioManager.playSfx('abacus', 0.75);
+    audioManager.playSfx('wood_click', 0.75);
     const nextTutorialStep: TutorialStepState =
       tutorialStep === 3 && speed > 0 ? 0 : tutorialStep;
     const waitFirstRecord =
@@ -351,7 +351,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const next = stepSolarTerm(game);
     const celebration = detectNewlyCompletedUpgrade(game, next);
     const newlyUnlocked = Math.max(0, countUnlockedEvidence(next) - prevUnlocked);
-    audioManager.playSfx(celebration ? 'bell' : 'abacus');
+    audioManager.playSfx(celebration ? 'bell' : 'chalk');
 
     const patch: Partial<GameStoreState> = {
       game: next,
@@ -427,7 +427,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   setInfraSupplyModalOpen: (open, tab = 'infra') => {
-    audioManager.playSfx('paper_flip', 0.8);
+    audioManager.playSfx(open ? 'latch' : 'paper_flip', 0.8);
     set({
       infraSupplyModalOpen: open,
       infraSupplyInitialTab: tab,
@@ -438,7 +438,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   setBriefcaseOpen: (open, selectMode = false) => {
-    audioManager.playSfx('paper_flip', 0.9);
+    audioManager.playSfx('folder', 0.9);
     const { tutorialStep } = get();
     set({
       briefcaseOpen: open,
@@ -461,7 +461,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const { game, tutorialStep, tutorialDismissed } = get();
     const next = approveAssemblyPlan(game, plan, forceOverride);
     if(next===game)return
-    audioManager.playSfx('stamp', 1.0);
+    audioManager.playSfx(forceOverride ? 'desk_slam' : 'stamp', 1.0);
     if (forceOverride) {
       triggerShake(set);
     }
@@ -596,7 +596,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   pressDebateTestimony: () => {
     const next = pressCurrentTestimony(get().game);
-    audioManager.playSfx('abacus', 0.9);
+    audioManager.playSfx('desk_slam', 0.9);
     set({ game: next });
   },
 

@@ -217,7 +217,7 @@ export const EventModal: React.FC = () => {
           </div>
 
           {/* 决策选项：零代价/收获剧透，仅呈现行动方案标题 + 符合人物口吻的执行说明 */}
-          <div className="mt-6 pt-4 border-t border-[#8C7451]/45 space-y-2.5">
+          <div className="resolutions mt-6 pt-4 border-t border-[#8C7451]/45 space-y-2.5">
             <div className="flex items-center justify-between text-xs text-[#5F4F3B] mb-1">
               <span className="font-bold tracking-wider">支书拍板拿主意：</span>
               <span className="font-mono text-[11px]">
@@ -225,7 +225,7 @@ export const EventModal: React.FC = () => {
               </span>
             </div>
 
-            {ev.choices.map((choice) => {
+            {ev.choices.map((choice,index) => {
               const lackReserve = Boolean(choice.requiresReserveLabor && !hasReserveLabor);
               const lackCash = Boolean(
                 choice.requiresCashYuan && game.accounts.cashYuan < choice.requiresCashYuan,
@@ -235,6 +235,8 @@ export const EventModal: React.FC = () => {
               return (
                 <button
                   key={choice.id}
+                  data-number={'甲乙丙丁戊己庚辛'[index] ?? index+1}
+                  style={{animationDelay:(index*55)+'ms'}}
                   disabled={disabled}
                   onClick={() => chooseEventOption(choice.id)}
                   className={`w-full text-left px-4 py-3 rounded-sm transition-all group ${

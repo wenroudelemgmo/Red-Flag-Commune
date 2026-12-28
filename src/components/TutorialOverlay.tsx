@@ -95,22 +95,13 @@ export const TutorialOverlay: React.FC = () => {
         />
       )}
 
-      {/* 右上角显眼“跳过引导”按钮 */}
-      <button
-        onClick={skipTutorial}
-        className="fixed top-[84px] right-4 z-[38] px-3 py-1.5 rounded-sm bg-[#241B13]/95 hover:bg-[#3A2B1D] text-[#EBDDC0] border border-[#C7A470]/70 text-xs font-bold tracking-wider shadow-lg flex items-center gap-1 transition"
-      >
-        <X className="w-3.5 h-3.5" />
-        <span>跳过引导</span>
-      </button>
-
       {/* 复古连环画交底对话卡片 */}
       <div
         className={`fixed left-1/2 -translate-x-1/2 z-[37] w-[92vw] max-w-2xl transition-all duration-300 ${
           isTopTarget ? 'bottom-28' : 'top-24'
         }`}
       >
-        <div className="vintage-stationery rounded-sm border-2 border-[#5A3A22] p-4 sm:p-5 relative">
+        <div key={currentStep.step} className="guide vintage-stationery rounded-sm border-2 border-[#5A3A22] p-4 sm:p-5 relative">
           {/* 内层双红线边角 */}
           <div className="flex items-start gap-4">
             <div className="shrink-0 w-24 sm:w-28 flex flex-col items-center">
@@ -127,6 +118,9 @@ export const TutorialOverlay: React.FC = () => {
               <span className="mt-1 text-[10px] text-[#63513B] text-center leading-tight">
                 {currentStep.speakerRole}
               </span>
+              <button onClick={skipTutorial} className="mt-3 flex items-center text-xs text-[#633428] border-y border-[#af8d62] py-2">
+                <X size={13}/>跳过引导
+              </button>
             </div>
 
             <div className="flex-1 min-w-0">

@@ -142,6 +142,8 @@ const DockButton: React.FC<DockButtonProps> = ({
     <button
       data-tutorial={tutorialId}
       aria-label={title}
+      aria-pressed={active}
+      data-attention={highlight}
       onClick={onClick}
       className={`relative min-w-[78px] sm:min-w-[154px] px-2.5 sm:px-3 py-2 rounded-sm border text-left transition-all flex items-center gap-2 sm:gap-2.5 select-none ${
         active
@@ -176,7 +178,7 @@ const DockButton: React.FC<DockButtonProps> = ({
       </div>
 
       <div className="sm:hidden text-[11px] font-bold text-[#221A12] leading-tight truncate">
-        {title.slice(0, 4)}
+        {{dock_policy:'社务',dock_assembly:'大会',dock_ledger:'账本',dock_infra:'供销',dock_briefcase:'档案'}[tutorialId]}
       </div>
     </button>
   );
