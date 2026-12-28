@@ -35,13 +35,13 @@ export const BottomDesktopDock = ({openPolicies}:{openPolicies:()=>void}) => {
   return (
     <nav
       aria-label="大队桌面主菜单"
-      className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[96vw]"
+      className="fixed bottom-3 inset-x-0 z-30 flex justify-center px-3 pointer-events-none"
     >
-      <div className="wood-desk-dock relative rounded-sm border-2 border-[#7A5432] px-2.5 pt-2 pb-2 sm:px-3.5">
+      <div className="wood-desk-dock pointer-events-auto relative rounded-sm border-2 border-[#7A5432] px-2.5 pt-2 pb-2 sm:px-3.5 max-w-full">
         {/* 顶部红绸细边装饰条 */}
         <div className="absolute top-0 left-6 right-6 h-[3px] bg-gradient-to-r from-transparent via-[#B92B27] to-transparent opacity-90" />
 
-        <div className={`grid gap-2 sm:gap-3 ${hasPolicies(game)?'grid-cols-5':'grid-cols-4'}`}>
+        <div className={`grid gap-2 sm:gap-2.5 ${hasPolicies(game)?'grid-cols-5':'grid-cols-4'}`}>
           {hasPolicies(game) && <DockButton tutorialId="dock_policy" title="社务与政策" icon={<ScrollText size={20}/>}
             subtitle={requiredPolicy(game) ?? '翻阅公文'} active={false} highlight={!!requiredPolicy(game)}
             badgeText={requiredPolicy(game)?'待签':'社务'} accent="red" onClick={openPolicies}/>}
@@ -143,7 +143,7 @@ const DockButton: React.FC<DockButtonProps> = ({
       data-tutorial={tutorialId}
       aria-label={title}
       onClick={onClick}
-      className={`relative min-w-[82px] sm:min-w-[168px] px-2.5 sm:px-3.5 py-2 rounded-sm border text-left transition-all flex items-center gap-2 sm:gap-2.5 select-none ${
+      className={`relative min-w-[78px] sm:min-w-[154px] px-2.5 sm:px-3 py-2 rounded-sm border text-left transition-all flex items-center gap-2 sm:gap-2.5 select-none ${
         active
           ? 'bg-[#FFF5DF] border-[#E6C97A] -translate-y-1 shadow-[0_6px_14px_rgba(0,0,0,0.45)]'
           : 'bg-gradient-to-b from-[#F6EDD9] to-[#E6D6B4] hover:from-[#FFF7E6] hover:to-[#EFE1C0] border-[#8A6B45] hover:-translate-y-0.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_2px_0_#24140A]'
@@ -151,7 +151,7 @@ const DockButton: React.FC<DockButtonProps> = ({
     >
       {/* 红点/角标提醒 */}
       {badgeText && (
-        <span className="absolute -top-2 right-1.5 px-1.5 py-0.5 rounded-sm bg-[#B92B27] text-[#FFF8EC] text-[10px] font-bold tracking-wider shadow border border-[#F5D6A8] animate-pulse">
+        <span className="absolute -top-2.5 right-1.5 z-10 px-1.5 py-0.5 rounded-sm bg-[#B92B27] text-[#FFF8EC] text-[10px] font-bold tracking-wider shadow border border-[#F5D6A8] animate-pulse whitespace-nowrap">
           {badgeText}
         </span>
       )}

@@ -7,110 +7,544 @@ import { computeHydraulicEffectiveCoverage } from '../engine';
 import { createIsoRenderer, hitIsoNode, getMapAnchor, isNodeVisibleOnMap } from '../pixel/isoRenderer';
 import { preloadIsoSprites, getIsoSpriteProgress } from '../pixel/isoSprites';
 import { WORLD_W, WORLD_H, NODE_ANCHORS } from '../pixel/isoWorld';
-import { getIsoPalette } from '../pixel/isoPalette';
 
-const CROP_LABEL:Record<CropFocus,string>={double_rice:'双季水稻',single_rice_corn:'一季稻与玉米',corn_sweetpotato:'玉米红薯',cash_sugarcane:'甘蔗桐油八角'};
-function describeWaterStatus(id:MapNodeId,v:number){if(id==='team1_valley')return v>=.7?'河谷近水，田沟通畅':'近田仍有缺水';
- if(id==='team2_slope')return v>=.55?'渠水可达多数坡田':v>=.25?'渠尾来水不稳':'土渠多漏，坡田靠雨';
- if(id==='team3_terrace')return v>=.35?'石堰留住田水':'薄土易跑水，梯坎尚待修整';return '山坳林坡以雨养为主';}
-type Point={x:number;y:number};
-type Camera={zoom:number;panX:number;panY:number};
-type CameraApi={getState:()=>Camera;setView:(v:Partial<Camera>&{x?:number;y?:number})=>void;focusZone:(v:string)=>boolean};
-declare global{interface Window{__RED_FLAG_MAP_CAMERA__?:CameraApi}}
-const ids=Object.keys(NODE_ANCHORS) as MapNodeId[];
-const names:Record<MapNodeId,string>={team1_valley:'一队 · 河谷', team2_slope:'二队 · 坡田',team3_terrace:'三队 · 梯田',team4_forestry:'四队 · 林坡',water_reservoir:'峡谷水库',water_canal:'输水干渠',hq_granary:'社部粮仓',slot_education:'村校',slot_medical:'卫生室',slot_industry:'农具工坊',slot_militia:'民兵驻地'};
-const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
-const safeTop=(height:number)=>Math.max(height*.13,document.querySelector('header')?.getBoundingClientRect().bottom??0)+4;
-const controls=['全景','村中心','高坡梯田','峡谷水库','−','+','复位'];
-const zone:Record<string,MapNodeId>={village:'hq_granary',village_center:'hq_granary','村中心':'hq_granary',valley:'team1_valley',slope:'team2_slope',terrace:'team3_terrace',high_terrace:'team3_terrace','高坡梯田':'team3_terrace',forestry:'team4_forestry',reservoir:'water_reservoir',canyon:'water_reservoir','峡谷水库':'water_reservoir'};
-export const KarstSandboxMap:React.FC=()=>{
- const game=useGameStore(s=>s.game),selected=useGameStore(s=>s.selectedNodeId);
- const {selectNode,toggleNodeBusyIdle,setAssemblyModalOpen,setInfraSupplyModalOpen}=useGameStore.getState();
- const selectedNode=selected&&isNodeVisibleOnMap(game,selected)?game.nodes[selected]:null;
- const containerRef=useRef<HTMLElement>(null), canvas=useRef<HTMLCanvasElement>(null), badges=useRef<Partial<Record<MapNodeId,HTMLButtonElement|null>>>({});
- const controller=useRef<(v:string)=>void>(()=>{}), [popoverAnchor,setPopoverAnchor]=useState<Point|null>(null);
- const [files,setFiles]=useState(getIsoSpriteProgress);
- useEffect(()=>{let active=true;void preloadIsoSprites(s=>{if(active)setFiles(s);});return()=>{active=false;};},[]);
- const open=(id:MapNodeId,p:Point)=>{setPopoverAnchor(p);selectNode(id===useGameStore.getState().selectedNodeId?null:id);};
- useEffect(()=>{
-  const el=canvas.current!,c=el.getContext('2d',{alpha:false});if(!c)return;
-  const renderer=createIsoRenderer();let w=el.clientWidth,h=el.clientHeight,zoom=.90,target=.90,cx=WORLD_W/2,cy=WORLD_H*.479,fx=cx,fy=cy,focus=false, pivot:Point={x:0,y:0};
-  const scale=(z:number)=>Math.max(.001,Math.min(w/WORLD_W,h/WORLD_H)*z);
-  const limit=()=>{const halfW=Math.min(WORLD_W*.53,w/(2*scale(zoom))),halfH=Math.min(WORLD_H*.54,h/(2*scale(zoom)));cx=clamp(cx,halfW-65,WORLD_W-halfW+65);cy=clamp(cy,halfH-75,WORLD_H-halfH+75);};
-  const place=(X:number,Y:number)=>({x:w/2+(X-cx)*scale(zoom),y:h/2+(Y-cy)*scale(zoom)});
-  const unplace=(p:Point)=>({x:cx+(p.x-w/2)/scale(zoom),y:cy+(p.y-h/2)/scale(zoom)});
-  const local=(e:{clientX:number;clientY:number})=>{const r=el.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top};};
-  const hit=(p:Point)=>{const q=unplace(p);return hitIsoNode(useGameStore.getState().game,q.x,q.y);};
-  const zoomAt=(factor:number,p:Point)=>{focus=false;target=clamp(target*factor,.85,2.8);pivot={x:p.x-w/2,y:p.y-h/2};selectNode(null);};
-  const focusZone=(name:string)=>{let v:Point,z:number;if(['overview','全景','复位','reset','all'].includes(name)){v={x:WORLD_W/2,y:WORLD_H*.479};z=.90;}
-   else{const n=zone[name]??(ids.includes(name as MapNodeId)?name as MapNodeId:undefined);if(!n||!isNodeVisibleOnMap(useGameStore.getState().game,n))return false;
-    const a=getMapAnchor(n);v={x:a.x,y:a.y-26};z=n==='water_reservoir'?1.84:2.05;}
-   focus=true;fx=v.x;fy=v.y;target=z;selectNode(null);return true;};
-  const api:CameraApi={getState:()=>({zoom,panX:cx,panY:cy}),setView:v=>{focus=false;
-    const X=v.panX??v.x,Y=v.panY??v.y;if(Number.isFinite(X))cx=X!;if(Number.isFinite(Y))cy=Y!;if(Number.isFinite(v.zoom))zoom=clamp(v.zoom!,.85,2.8);target=zoom;limit();selectNode(null);},focusZone};
-  window.__RED_FLAG_MAP_CAMERA__=api;controller.current=name=>{if(name==='+'||name==='−')zoomAt(name==='+'?1.24:1/1.24,{x:w/2,y:h/2});else focusZone(name);};
-  const abort=new AbortController(),opts={signal:abort.signal},obs=new ResizeObserver(()=>{w=el.clientWidth;h=el.clientHeight;limit();});obs.observe(el);
-  let pointer:Point|null=null,dragged=false,start:Point={x:0,y:0},base:Point=start;
-  const fingers=new Map<number,Point>();let pinch:{dist:number;zoom:number;world:Point}|null=null;
-  const pair=()=>{const [a,b]=Array.from(fingers.values());return {mid:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},dist:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};};
-  el.addEventListener('wheel',e=>{e.preventDefault();zoomAt(Math.exp(-clamp(e.deltaY*(e.deltaMode?16:1),-260,260)*.0018),local(e));},{...opts,passive:false});
-  el.addEventListener('pointerdown',e=>{if(e.button!==0)return;el.setPointerCapture(e.pointerId);const p=local(e);fingers.set(e.pointerId,p);focus=false;target=zoom;
-   if(fingers.size===1){start=p;base={x:cx,y:cy};dragged=false;}else if(fingers.size===2){const b=pair();pinch={dist:b.dist,zoom,world:unplace(b.mid)};dragged=true;selectNode(null);}},opts);
-  el.addEventListener('pointermove',e=>{const p=local(e);pointer=p;if(!fingers.has(e.pointerId))return;fingers.set(e.pointerId,p);
-   if(pinch&&fingers.size>=2){const b=pair();zoom=target=clamp(pinch.zoom*b.dist/pinch.dist,.85,2.8);cx=pinch.world.x-(b.mid.x-w/2)/scale(zoom);cy=pinch.world.y-(b.mid.y-h/2)/scale(zoom);limit();}
-   else if(fingers.size===1){const dx=p.x-start.x,dy=p.y-start.y;if(!dragged&&Math.hypot(dx,dy)<5)return;if(!dragged)selectNode(null);dragged=true;cx=base.x-dx/scale(zoom);cy=base.y-dy/scale(zoom);limit();}},opts);
-  const release=(e:PointerEvent,clicked:boolean)=>{if(!fingers.has(e.pointerId))return;const p=local(e);
-   if(clicked&&!dragged&&fingers.size===1&&Math.hypot(p.x-start.x,p.y-start.y)<7){const id=hit(p);if(id)open(id,p);else selectNode(null);}
-   fingers.delete(e.pointerId);pinch=null;if(fingers.size===1){start=Array.from(fingers.values())[0];base={x:cx,y:cy};}if(!fingers.size){dragged=false;if(e.pointerType==='touch')pointer=null;}};
-  el.addEventListener('pointerup',e=>release(e,true),opts);el.addEventListener('pointercancel',e=>release(e,false),opts);el.addEventListener('lostpointercapture',e=>release(e,false),opts);
-  el.addEventListener('pointerleave',()=>{if(!fingers.size)pointer=null;},opts);
-  el.addEventListener('keydown',e=>{if(e.key==='Escape'){selectNode(null);return;}if(e.key==='+'||e.key==='-'){e.preventDefault();controller.current(e.key==='-'?'−':'+');return;}const d=50/scale(zoom);
-   if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();focus=false;cx+=(e.key==='ArrowRight'?d:e.key==='ArrowLeft'?-d:0);cy+=(e.key==='ArrowDown'?d:e.key==='ArrowUp'?-d:0);limit();}},opts);
-  let lastSig='';function layoutLabels(){
-   const current=useGameStore.getState().game,minY=safeTop(h),maxY=h*.82-1,L=w*.08+1,R=w*.92-1;
-   const present=ids.filter(id=>isNodeVisibleOnMap(current,id)&&badges.current[id]);const sig=[round3(cx),round3(cy),round3(zoom),w,h,minY,present.join(',')].join('|');
-   if(sig===lastSig)return;lastSig=sig;const used:{x:number;y:number;w:number;h:number}[]=[];
-   for(const id of present){
-    const b=badges.current[id]!,world=getMapAnchor(id),p=place(world.x,world.y),size=scale(zoom);
-    b.style.visibility='hidden';b.style.display='block';const box=b.getBoundingClientRect(),bw=Math.ceil(box.width),bh=Math.ceil(box.height);
-    if(p.x<L-32||p.x>R+32||p.y<minY-34||p.y>maxY+45||R-L<bw||maxY-minY<bh){b.style.display='none';continue;}
-    const dx=(id.startsWith('slot_')?14:0)*size,dy=(id==='water_reservoir'?-14:id==='hq_granary'?10:6)*size;
-    let found=false;for(const off of [0,-1,1,2,-2,3,-3,4,-4]){for(const sx of [0,1,-1]){
-     const x=clamp(p.x-bw/2+dx+sx*(bw*.54),L,R-bw),y=clamp(p.y+dy+off*(bh+4),minY,maxY-bh);
-     if(used.some(a=>x<a.x+a.w+4&&x+bw+4>a.x&&y<a.y+a.h+3&&y+bh+3>a.y))continue;
-     used.push({x,y,w:bw,h:bh});b.style.left=round3(x)+'px';b.style.top=round3(y)+'px';b.style.visibility='visible';found=true;break;}if(found)break;}
-    if(!found)b.style.display='none';
-   }}
-  let raf=0,last=performance.now(),clock=0;
-  const draw=(now:number)=>{raf=requestAnimationFrame(draw);if(!w||!h||document.hidden){last=now;return;}const dt=clamp((now-last)/1000,0,.09);last=now;clock+=dt;
-   const ease=1-Math.exp(-12*dt),prev=zoom;zoom=Math.abs(target-zoom)<.0001?target:zoom+(target-zoom)*ease;
-   if(focus){cx+=(fx-cx)*ease;cy+=(fy-cy)*ease;}else if(prev!==zoom){cx+=pivot.x*(1/scale(prev)-1/scale(zoom));cy+=pivot.y*(1/scale(prev)-1/scale(zoom));}limit();
-   const s=useGameStore.getState(),over=pointer&&!fingers.size?hit(pointer):null;el.style.cursor=dragged?'grabbing':over?'pointer':'grab';
-   const img=renderer.draw(s.game,clock,dt,over,s.selectedNodeId,s.upgradeCelebration?.nodeId??null),dpr=Math.min(window.devicePixelRatio||1,3);
-   const W=Math.round(w*dpr),H=Math.round(h*dpr);if(el.width!==W||el.height!==H){el.width=W;el.height=H;}c.imageSmoothingEnabled=false;
-   const k=scale(zoom)*dpr,left=Math.round(W/2-cx*k),top=Math.round(H/2-cy*k),ww=Math.round(WORLD_W*k),hh=Math.round(WORLD_H*k);
-   const pal=getIsoPalette(s.game.season,s.game.weatherState);c.fillStyle=pal.grassDark;c.fillRect(0,0,W,H);
-   // Extend the atmospheric horizon, not the playable terrain, on ultrawide displays.
-   if(left>0){c.save();c.translate(left,0);c.scale(-1,1);c.drawImage(img,0,0,Math.min(WORLD_W,left/k),WORLD_H,0,top,left,hh);c.restore();} const extra=W-left-ww;if(extra>0){const span=Math.min(WORLD_W,extra/k);c.save();c.translate(W,0);c.scale(-1,1);c.drawImage(img,WORLD_W-span,0,span,WORLD_H,0,top,extra,hh);c.restore();}
-   if(top>0){c.fillStyle=pal.skyTop;c.fillRect(0,0,W,top);}c.drawImage(img,left,top,ww,hh);el.dataset.zoom=zoom.toFixed(4);layoutLabels();
-  };raf=requestAnimationFrame(draw);
-  return()=>{cancelAnimationFrame(raf);abort.abort();obs.disconnect();if(window.__RED_FLAG_MAP_CAMERA__===api)delete window.__RED_FLAG_MAP_CAMERA__;};
- },[selectNode]);
- return <main ref={containerRef} className="absolute inset-0 w-screen h-screen overflow-hidden select-none" aria-label="桂北生产大队沙盘">
-  <canvas ref={canvas} tabIndex={0} aria-label="桂北等距沙盘，可拖动，滚轮缩放，方向键平移" style={{width:'100%',height:'100%',imageRendering:'pixelated',touchAction:'none',display:'block'}}/>
-  {ids.filter(id=>isNodeVisibleOnMap(game,id)).map(id=><button key={id} ref={b=>{badges.current[id]=b;}} data-map-node={id}
-   aria-label={'查勘'+(game.nodes[id].name||names[id])} onClick={e=>{const a=e.currentTarget.getBoundingClientRect(),r=containerRef.current!.getBoundingClientRect();open(id,{x:a.left+a.width/2-r.left,y:a.top+a.height/2-r.top});}}
-   className="absolute rounded-sm border border-[#735235] text-[#3d2d20] bg-[#ebd9ae] px-1.5 py-0.5 font-bold shadow-sm hover:bg-[#fff0c6] focus-visible:outline-[#a6312b]"
-   style={{visibility:'hidden',fontFamily:'serif',fontSize:'clamp(9px,.82vw,13px)',lineHeight:1.2,whiteSpace:'nowrap',boxShadow:'inset 0 -2px 0 #b99b6c, 1px 2px 0 #403a3f55'}}>{id==='hq_granary'&&game.orgEra!=='advanced_coop'?'大队部粮仓':names[id]}{game.nodes[id].underConstruction?' · 修建':''}</button>)}
-  <nav aria-label="沙盘镜头" className="absolute left-2 flex flex-wrap gap-0.5 p-1 rounded-sm border border-[#806142] text-[#fff2cb] shadow-md" style={{bottom:'max(95px, 11vh)',maxWidth:'min(95vw,390px)',background:'#443d31ec',fontSize:'clamp(10px,.86vw,13px)'}}>
-   {controls.map(n=><button key={n} className="px-1.5 py-1 hover:bg-[#806447] focus-visible:outline-amber-200" aria-label={n==='+'?'放大':n==='−'?'缩小':n} onClick={()=>controller.current(n)}>{n}</button>)}</nav>
-  {!files.ready&&<span role="status" className="absolute right-3 text-xs bg-[#ecdcb4] text-[#44382a] px-2 py-1" style={{top:'17%'}}>正在铺开村图 {files.loaded+files.failed}/{files.total}</span>}
-  {selectedNode&&popoverAnchor&&<NodeStickyPopover node={selectedNode} anchor={popoverAnchor} containerEl={containerRef.current} hydraulics={computeHydraulicEffectiveCoverage(game.nodes)}
-   industrialEra={game.industrialEra} canOpenAssembly={game.phase==='assembly'} onClose={()=>selectNode(null)} onToggleBusyIdle={()=>toggleNodeBusyIdle(selectedNode.id)}
-   onOpenAssembly={()=>{selectNode(null);setAssemblyModalOpen(true);}} onOpenInfra={()=>{selectNode(null);setInfraSupplyModalOpen(true,'infra');}}/>}
- </main>;
+const CROP_LABEL: Record<CropFocus, string> = {
+  double_rice: '双季水稻',
+  single_rice_corn: '一季稻与玉米',
+  corn_sweetpotato: '玉米红薯',
+  cash_sugarcane: '甘蔗桐油八角',
 };
-const round3=(v:number)=>Math.round(v*1000)/1000;
+function describeWaterStatus(id: MapNodeId, v: number) {
+  if (id === 'team1_valley') return v >= 0.7 ? '河谷近水，田沟通畅' : '近田仍有缺水';
+  if (id === 'team2_slope')
+    return v >= 0.55 ? '渠水可达多数坡田' : v >= 0.25 ? '渠尾来水不稳' : '土渠多漏，坡田靠雨';
+  if (id === 'team3_terrace') return v >= 0.35 ? '石堰留住田水' : '薄土易跑水，梯坎尚待修整';
+  return '山坳林坡以雨养为主';
+}
+type Point = { x: number; y: number };
+type Camera = { zoom: number; panX: number; panY: number };
+type CameraApi = {
+  getState: () => Camera;
+  setView: (v: Partial<Camera> & { x?: number; y?: number }) => void;
+  focusZone: (v: string) => boolean;
+};
+declare global {
+  interface Window {
+    __RED_FLAG_MAP_CAMERA__?: CameraApi;
+  }
+}
+const ids = Object.keys(NODE_ANCHORS) as MapNodeId[];
+const names: Record<MapNodeId, string> = {
+  team1_valley: '一队 · 河谷',
+  team2_slope: '二队 · 坡田',
+  team3_terrace: '三队 · 梯田',
+  team4_forestry: '四队 · 林坡',
+  water_reservoir: '峡谷水库',
+  water_canal: '输水干渠',
+  hq_granary: '社部粮仓',
+  slot_education: '村校',
+  slot_medical: '卫生室',
+  slot_industry: '农具工坊',
+  slot_militia: '民兵驻地',
+};
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const safeTop = (height: number) =>
+  Math.max(height * 0.13, document.querySelector('header')?.getBoundingClientRect().bottom ?? 0) + 4;
+const controls = ['红旗村部', '一队河谷', '二队缓坡', '三队梯田', '四队林坡', '峡谷水库', '1×', '2×'];
+const zone: Record<string, MapNodeId> = {
+  红旗村部: 'hq_granary',
+  一队河谷: 'team1_valley',
+  二队缓坡: 'team2_slope',
+  三队梯田: 'team3_terrace',
+  四队林坡: 'team4_forestry',
+  canal: 'water_canal',
+  village: 'hq_granary',
+  village_center: 'hq_granary',
+  村中心: 'hq_granary',
+  valley: 'team1_valley',
+  slope: 'team2_slope',
+  terrace: 'team3_terrace',
+  high_terrace: 'team3_terrace',
+  高坡梯田: 'team3_terrace',
+  forestry: 'team4_forestry',
+  reservoir: 'water_reservoir',
+  canyon: 'water_reservoir',
+  峡谷水库: 'water_reservoir',
+};
+export const KarstSandboxMap: React.FC = () => {
+  const game = useGameStore((s) => s.game),
+    selected = useGameStore((s) => s.selectedNodeId);
+  const { selectNode, toggleNodeBusyIdle, setAssemblyModalOpen, setInfraSupplyModalOpen } =
+    useGameStore.getState();
+  const selectedNode = selected && isNodeVisibleOnMap(game, selected) ? game.nodes[selected] : null;
+  const containerRef = useRef<HTMLElement>(null),
+    canvas = useRef<HTMLCanvasElement>(null),
+    badges = useRef<Partial<Record<MapNodeId, HTMLButtonElement | null>>>({});
+  const controller = useRef<(v: string) => void>(() => {}),
+    [popoverAnchor, setPopoverAnchor] = useState<Point | null>(null);
+  const [zoomLabel, setZoomLabel] = useState(1);
+  const [files, setFiles] = useState(getIsoSpriteProgress);
+  useEffect(() => {
+    let active = true;
+    void preloadIsoSprites((s) => {
+      if (active) setFiles(s);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const open = (id: MapNodeId, p: Point) => {
+    setPopoverAnchor(p);
+    selectNode(id === useGameStore.getState().selectedNodeId ? null : id);
+  };
+  useEffect(() => {
+    const el = canvas.current!,
+      c = el.getContext('2d', { alpha: false });
+    if (!c) return;
+    const renderer = createIsoRenderer();
+    let w = el.clientWidth,
+      h = el.clientHeight,
+      zoom = 1,
+      cx = 1480,
+      cy = 1100,
+      fx = cx,
+      fy = cy,
+      focus = false;
+    const villageY = () => (zoom === 2 ? 1000 : Math.max(1100, 1435 - h / 2 + 85));
+    cy = fy = villageY();
+    const limit = () => {
+      if (w > WORLD_W || h > WORLD_H) zoom = 2;
+      const a = w / (2 * zoom),
+        b = h / (2 * zoom);
+      cx = clamp(cx, a, WORLD_W - a);
+      cy = clamp(cy, b, WORLD_H - b);
+    };
+    limit();
+    const place = (X: number, Y: number) => ({ x: w / 2 + (X - cx) * zoom, y: h / 2 + (Y - cy) * zoom });
+    const unplace = (p: Point) => ({ x: cx + (p.x - w / 2) / zoom, y: cy + (p.y - h / 2) / zoom });
+    const local = (e: { clientX: number; clientY: number }) => {
+      const r = el.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    const hit = (p: Point) => {
+      const q = unplace(p);
+      return hitIsoNode(useGameStore.getState().game, q.x, q.y);
+    };
+    const zoomAt = (z: number, p: Point) => {
+      focus = false;
+      const q = unplace(p);
+      zoom = z >= 1.5 ? 2 : 1;
+      cx = q.x - (p.x - w / 2) / zoom;
+      cy = q.y - (p.y - h / 2) / zoom;
+      limit();
+      selectNode(null);
+    };
+    const focusZone = (name: string) => {
+      const reset = ['overview', '全景', '复位', 'reset', 'all'].includes(name);
+      const n = reset
+        ? 'hq_granary'
+        : (zone[name] ?? (ids.includes(name as MapNodeId) ? (name as MapNodeId) : undefined));
+      if (!n || !isNodeVisibleOnMap(useGameStore.getState().game, n)) return false;
+      if (reset) zoom = 1;
+      const a = getMapAnchor(n);
+      fx = n === 'hq_granary' ? 1480 : a.x;
+      fy = n === 'hq_granary' ? villageY() : a.y;
+      fx = clamp(fx, w / (2 * zoom), WORLD_W - w / (2 * zoom));
+      fy = clamp(fy, h / (2 * zoom), WORLD_H - h / (2 * zoom));
+      focus = true;
+      selectNode(null);
+      return true;
+    };
+    const api: CameraApi = {
+      getState: () => ({ zoom, panX: cx, panY: cy }),
+      setView: (v) => {
+        focus = false;
+        const X = v.panX ?? v.x,
+          Y = v.panY ?? v.y;
+        if (Number.isFinite(X)) cx = X!;
+        if (Number.isFinite(Y)) cy = Y!;
+        if (Number.isFinite(v.zoom)) zoom = v.zoom! >= 1.5 ? 2 : 1;
+        limit();
+        selectNode(null);
+      },
+      focusZone,
+    };
+    window.__RED_FLAG_MAP_CAMERA__ = api;
+    controller.current = (name) => {
+      if (name === '1×' || name === '2×') zoomAt(name === '1×' ? 1 : 2, { x: w / 2, y: h / 2 });
+      else focusZone(name);
+    };
+    const abort = new AbortController(),
+      opts = { signal: abort.signal },
+      obs = new ResizeObserver(() => {
+        w = el.clientWidth;
+        h = el.clientHeight;
+        limit();
+      });
+    obs.observe(el);
+    let pointer: Point | null = null,
+      dragged = false,
+      start: Point = { x: 0, y: 0 },
+      base: Point = start;
+    const fingers = new Map<number, Point>();
+    let pinch: { dist: number; zoom: number; world: Point } | null = null;
+    const pair = () => {
+      const [a, b] = Array.from(fingers.values());
+      return {
+        mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+        dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+      };
+    };
+    el.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        zoomAt(e.deltaY < 0 ? 2 : 1, local(e));
+      },
+      { ...opts, passive: false },
+    );
+    el.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.button !== 0) return;
+        el.setPointerCapture(e.pointerId);
+        const p = local(e);
+        fingers.set(e.pointerId, p);
+        focus = false;
+        if (fingers.size === 1) {
+          start = p;
+          base = { x: cx, y: cy };
+          dragged = false;
+        } else if (fingers.size === 2) {
+          const b = pair();
+          pinch = { dist: b.dist, zoom, world: unplace(b.mid) };
+          dragged = true;
+          selectNode(null);
+        }
+      },
+      opts,
+    );
+    el.addEventListener(
+      'pointermove',
+      (e) => {
+        const p = local(e);
+        pointer = p;
+        if (!fingers.has(e.pointerId)) return;
+        fingers.set(e.pointerId, p);
+        if (pinch && fingers.size >= 2) {
+          const b = pair();
+          zoom = (pinch.zoom * b.dist) / pinch.dist >= 1.45 ? 2 : 1;
+          cx = pinch.world.x - (b.mid.x - w / 2) / zoom;
+          cy = pinch.world.y - (b.mid.y - h / 2) / zoom;
+          limit();
+        } else if (fingers.size === 1) {
+          const dx = p.x - start.x,
+            dy = p.y - start.y;
+          if (!dragged && Math.hypot(dx, dy) < 5) return;
+          if (!dragged) selectNode(null);
+          dragged = true;
+          cx = base.x - dx / zoom;
+          cy = base.y - dy / zoom;
+          limit();
+        }
+      },
+      opts,
+    );
+    const release = (e: PointerEvent, clicked: boolean) => {
+      if (!fingers.has(e.pointerId)) return;
+      const p = local(e);
+      if (clicked && !dragged && fingers.size === 1 && Math.hypot(p.x - start.x, p.y - start.y) < 7) {
+        const id = hit(p);
+        if (id) open(id, p);
+        else selectNode(null);
+      }
+      fingers.delete(e.pointerId);
+      pinch = null;
+      if (fingers.size === 1) {
+        start = Array.from(fingers.values())[0];
+        base = { x: cx, y: cy };
+      }
+      if (!fingers.size) {
+        dragged = false;
+        if (e.pointerType === 'touch') pointer = null;
+      }
+    };
+    el.addEventListener('pointerup', (e) => release(e, true), opts);
+    el.addEventListener('pointercancel', (e) => release(e, false), opts);
+    el.addEventListener('lostpointercapture', (e) => release(e, false), opts);
+    el.addEventListener(
+      'pointerleave',
+      () => {
+        if (!fingers.size) pointer = null;
+      },
+      opts,
+    );
+    const held = new Set<string>();
+    const releaseKeys = () => held.clear();
+    window.addEventListener('blur', releaseKeys, opts);
+    window.addEventListener('keyup', (e) => held.delete(e.key.toLowerCase()), opts);
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        const st = useGameStore.getState();
+        if (
+          e.altKey ||
+          e.metaKey ||
+          e.ctrlKey ||
+          st.assemblyModalOpen ||
+          st.ledgerModalOpen ||
+          st.infraSupplyModalOpen ||
+          st.briefcaseOpen ||
+          st.eventFeedback ||
+          st.game.activeEvent ||
+          (e.target instanceof HTMLElement &&
+            e.target.closest('input,textarea,select,[contenteditable=true],[role=dialog]'))
+        )
+          return;
+        if (e.key === 'Escape') {
+          selectNode(null);
+          return;
+        }
+        if (e.key === '+' || e.key === '-') {
+          controller.current(e.key === '+' ? '2×' : '1×');
+          return;
+        }
+        const k = e.key.toLowerCase();
+        if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd', 'w', 's'].includes(k)) {
+          e.preventDefault();
+          held.add(k);
+          focus = false;
+          if (st.selectedNodeId) selectNode(null);
+        }
+      },
+      opts,
+    );
+    let lastSig = '';
+    function layoutLabels() {
+      const current = useGameStore.getState().game,
+        minY = safeTop(h),
+        maxY = (containerRef.current?.querySelector('nav')?.getBoundingClientRect().top ?? h - 110) - 6,
+        L = 8,
+        R = w - 8;
+      const present = ids.filter((id) => isNodeVisibleOnMap(current, id) && badges.current[id]);
+      const sig = [round3(cx), round3(cy), round3(zoom), w, h, minY, present.join(',')].join('|');
+      if (sig === lastSig) return;
+      lastSig = sig;
+      const used: { x: number; y: number; w: number; h: number }[] = [];
+      for (const id of present) {
+        const b = badges.current[id]!,
+          world = getMapAnchor(id),
+          p = place(world.x, world.y),
+          size = zoom;
+        b.style.visibility = 'hidden';
+        b.style.display = 'block';
+        const box = b.getBoundingClientRect(),
+          bw = Math.ceil(box.width),
+          bh = Math.ceil(box.height);
+        if (
+          p.x < L - 32 ||
+          p.x > R + 32 ||
+          p.y < minY - 34 ||
+          p.y > maxY + 45 ||
+          R - L < bw ||
+          maxY - minY < bh
+        ) {
+          b.style.display = 'none';
+          continue;
+        }
+        const dx = (id.startsWith('slot_') ? 14 : 0) * size,
+          dy = (id === 'water_reservoir' ? -14 : id === 'hq_granary' ? 10 : 6) * size;
+        let found = false;
+        for (const off of [0, -1, 1, 2, -2, 3, -3, 4, -4]) {
+          for (const sx of [0, 1, -1]) {
+            const x = clamp(p.x - bw / 2 + dx + sx * (bw * 0.54), L, R - bw),
+              y = clamp(p.y + dy + off * (bh + 4), minY, maxY - bh);
+            if (
+              used.some((a) => x < a.x + a.w + 4 && x + bw + 4 > a.x && y < a.y + a.h + 3 && y + bh + 3 > a.y)
+            )
+              continue;
+            used.push({ x, y, w: bw, h: bh });
+            b.style.left = round3(x) + 'px';
+            b.style.top = round3(y) + 'px';
+            b.style.visibility = 'visible';
+            found = true;
+            break;
+          }
+          if (found) break;
+        }
+        if (!found) b.style.display = 'none';
+      }
+    }
+    let raf = 0,
+      last = performance.now(),
+      clock = 0;
+    const draw = (now: number) => {
+      raf = requestAnimationFrame(draw);
+      if (!w || !h || document.hidden) {
+        last = now;
+        return;
+      }
+      const dt = clamp((now - last) / 1000, 0, 0.09);
+      last = now;
+      clock += dt;
+      const axis = (a: string, b: string) => Number(held.has(a) || held.has(b));
+      const dx = axis('d', 'arrowright') - axis('a', 'arrowleft'),
+        dy = axis('s', 'arrowdown') - axis('w', 'arrowup');
+      if (dx || dy) {
+        const step = (dt * 550) / zoom / Math.hypot(dx, dy);
+        cx += step * dx;
+        cy += step * dy;
+      }
+      if (focus) {
+        const ease = 1 - Math.exp(-11 * dt);
+        cx += (fx - cx) * ease;
+        cy += (fy - cy) * ease;
+        if (Math.hypot(fx - cx, fy - cy) < 0.4) {
+          cx = fx;
+          cy = fy;
+          focus = false;
+        }
+      }
+      limit();
+      if (el.width !== w || el.height !== h) {
+        el.width = w;
+        el.height = h;
+      }
+      if (el.dataset.zoom !== String(zoom)) {
+        el.dataset.zoom = String(zoom);
+        setZoomLabel(zoom);
+      }
+      if (!getIsoSpriteProgress().ready) return;
+      const s = useGameStore.getState(),
+        over = pointer && !fingers.size ? hit(pointer) : null;
+      el.style.cursor = dragged ? 'grabbing' : over ? 'pointer' : 'grab';
+      const left = Math.round(cx * zoom - w / 2),
+        top = Math.round(cy * zoom - h / 2);
+      c.imageSmoothingEnabled = false;
+      c.setTransform(zoom, 0, 0, zoom, -left, -top);
+      renderer(
+        c,
+        s.game,
+        clock,
+        left / zoom,
+        top / zoom,
+        w / zoom,
+        h / zoom,
+        s.upgradeCelebration?.nodeId ?? null,
+      );
+      layoutLabels();
+    };
+    raf = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(raf);
+      abort.abort();
+      obs.disconnect();
+      if (window.__RED_FLAG_MAP_CAMERA__ === api) delete window.__RED_FLAG_MAP_CAMERA__;
+    };
+  }, [selectNode]);
+  return (
+    <main
+      ref={containerRef}
+      className="absolute inset-0 w-screen h-screen overflow-hidden select-none"
+      aria-label="桂北生产大队沙盘"
+    >
+      <canvas
+        ref={canvas}
+        tabIndex={0}
+        aria-label="桂北等距沙盘，可拖动，滚轮缩放，WASD 或方向键平移"
+        style={{
+          width: '100%',
+          height: '100%',
+          imageRendering: 'pixelated',
+          touchAction: 'none',
+          display: 'block',
+        }}
+      />
+      {ids
+        .filter((id) => isNodeVisibleOnMap(game, id))
+        .map((id) => (
+          <button
+            key={id}
+            ref={(b) => {
+              badges.current[id] = b;
+            }}
+            data-map-node={id}
+            aria-label={'查勘' + (game.nodes[id].name || names[id])}
+            onClick={(e) => {
+              const a = e.currentTarget.getBoundingClientRect(),
+                r = containerRef.current!.getBoundingClientRect();
+              open(id, { x: a.left + a.width / 2 - r.left, y: a.top + a.height / 2 - r.top });
+            }}
+            className="absolute rounded-sm border border-[#735235] text-[#3d2d20] bg-[#ebd9ae] px-1.5 py-0.5 font-bold shadow-sm hover:bg-[#fff0c6] focus-visible:outline-[#a6312b]"
+            style={{
+              visibility: 'hidden',
+              fontFamily: 'serif',
+              fontSize: 'clamp(9px,.82vw,13px)',
+              lineHeight: 1.2,
+              whiteSpace: 'nowrap',
+              boxShadow: 'inset 0 -2px 0 #b99b6c, 1px 2px 0 #403a3f55',
+            }}
+          >
+            {id === 'hq_granary' && game.orgEra !== 'advanced_coop' ? '大队部粮仓' : names[id]}
+            {game.nodes[id].underConstruction ? ' · 修建' : ''}
+          </button>
+        ))}
+      <nav
+        aria-label="沙盘镜头"
+        className="absolute left-2 flex flex-wrap gap-0.5 p-1 rounded-sm border border-[#806142] text-[#fff2cb] shadow-md"
+        style={{
+          bottom: 'max(95px, 11vh)',
+          maxWidth: '95vw',
+          background: '#443d31ec',
+          fontSize: 'clamp(10px,.86vw,13px)',
+        }}
+      >
+        {controls.map((n) => (
+          <button
+            key={n}
+            className="px-1.5 py-1 hover:bg-[#806447] focus-visible:outline-amber-200"
+            aria-label={n}
+            aria-pressed={n.endsWith('×') ? n === zoomLabel + '×' : undefined}
+            style={{ background: n === zoomLabel + '×' ? '#997141' : undefined }}
+            onClick={() => controller.current(n)}
+          >
+            {n}
+          </button>
+        ))}
+      </nav>
+      {!files.ready && (
+        <span
+          role="status"
+          className="absolute right-3 text-xs bg-[#ecdcb4] text-[#44382a] px-2 py-1"
+          style={{ top: '17%' }}
+        >
+          {files.failed ? '村图加载失败' : '正在铺开村图'} {files.loaded + files.failed}/{files.total}
+        </span>
+      )}
+      {selectedNode && popoverAnchor && (
+        <NodeStickyPopover
+          node={selectedNode}
+          anchor={popoverAnchor}
+          containerEl={containerRef.current}
+          hydraulics={computeHydraulicEffectiveCoverage(game.nodes)}
+          industrialEra={game.industrialEra}
+          canOpenAssembly={game.phase === 'assembly'}
+          onClose={() => selectNode(null)}
+          onToggleBusyIdle={() => toggleNodeBusyIdle(selectedNode.id)}
+          onOpenAssembly={() => {
+            selectNode(null);
+            setAssemblyModalOpen(true);
+          }}
+          onOpenInfra={() => {
+            selectNode(null);
+            setInfraSupplyModalOpen(true, 'infra');
+          }}
+        />
+      )}
+    </main>
+  );
+};
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
 interface NodeStickyPopoverProps {
   node: MapNodeState;
@@ -142,9 +576,13 @@ const NodeStickyPopover: React.FC<NodeStickyPopoverProps> = ({
   const [size, setSize] = useState({ cardH: 310, cw: 0, ch: 0 });
   useLayoutEffect(() => {
     if (!containerEl) return;
-    const observer = new ResizeObserver(() => setSize({
-      cardH: card.current?.offsetHeight ?? 310, cw: containerEl.clientWidth, ch: containerEl.clientHeight,
-    }));
+    const observer = new ResizeObserver(() =>
+      setSize({
+        cardH: card.current?.offsetHeight ?? 310,
+        cw: containerEl.clientWidth,
+        ch: containerEl.clientHeight,
+      }),
+    );
     observer.observe(card.current!);
     observer.observe(containerEl);
     return () => observer.disconnect();
@@ -156,10 +594,7 @@ const NodeStickyPopover: React.FC<NodeStickyPopoverProps> = ({
 
   // 智能避开边界与底部桌面主菜单
   const preferRight = anchor.x + 24 + cardW < cw - 16;
-  const left = Math.max(
-    14,
-    Math.min(cw - cardW - 14, preferRight ? anchor.x + 22 : anchor.x - cardW - 22),
-  );
+  const left = Math.max(14, Math.min(cw - cardW - 14, preferRight ? anchor.x + 22 : anchor.x - cardW - 22));
   const top = Math.max(safeTop(ch), Math.min(ch - cardH - 96, anchor.y - 80));
 
   const coverage =
@@ -179,7 +614,7 @@ const NodeStickyPopover: React.FC<NodeStickyPopoverProps> = ({
     <div
       onClick={(e) => e.stopPropagation()}
       ref={card}
-      style={{ left, top, width: cardW, maxHeight: Math.max(130, ch-safeTop(ch)-94), overflowY: 'auto' }}
+      style={{ left, top, width: cardW, maxHeight: Math.max(130, ch - safeTop(ch) - 94), overflowY: 'auto' }}
       className="absolute z-20 sticky-straw-card rounded-sm border-2 border-[#6B4E2A] p-3.5 text-[#241D15]"
     >
       {/* 红色图钉小圆点装饰 */}
@@ -187,13 +622,17 @@ const NodeStickyPopover: React.FC<NodeStickyPopoverProps> = ({
 
       <div className="flex items-start justify-between gap-2 pb-1.5 ledger-double-red">
         <div>
-          <h3 className="font-bold text-[15px] text-[#221A12] leading-tight">{node.level === 0 && node.underConstruction ? nextBp?.name : node.name}</h3>
+          <h3 className="font-bold text-[15px] text-[#221A12] leading-tight">
+            {node.level === 0 && node.underConstruction ? nextBp?.name : node.name}
+          </h3>
           <div className="text-[11px] text-[#5F4F3B] mt-0.5 font-fangsong">
             {node.acreageMu > 0
               ? `地籍 ${node.acreageMu} 亩 · ${node.cropFocus ? CROP_LABEL[node.cropFocus] : ''}`
               : node.level === 0
-              ? node.underConstruction ? '正在兴建' : '天然溪谷'
-              : `已建成使用（第 ${node.level} 期）`}
+                ? node.underConstruction
+                  ? '正在兴建'
+                  : '天然溪谷'
+                : `已建成使用（第 ${node.level} 期）`}
           </div>
         </div>
         <button
@@ -212,9 +651,7 @@ const NodeStickyPopover: React.FC<NodeStickyPopoverProps> = ({
             <div className="text-[10px] text-[#66543E] flex items-center gap-1">
               <Shield className="w-3 h-3 text-[#6B4E2A]" /> 完好程度
             </div>
-            <div className="font-mono font-bold text-sm text-[#1B365D]">
-              {Math.round(node.durability)}%
-            </div>
+            <div className="font-mono font-bold text-sm text-[#1B365D]">{Math.round(node.durability)}%</div>
           </div>
 
           {node.category === 'farmland' ? (
@@ -222,9 +659,7 @@ const NodeStickyPopover: React.FC<NodeStickyPopoverProps> = ({
               <div className="text-[10px] text-[#66543E] flex items-center gap-1">
                 <Droplets className="w-3 h-3 text-[#2B6E82]" /> 灌溉水情
               </div>
-              <div className="font-mono font-bold text-sm text-[#1B365D]">
-                {Math.round(coverage * 100)}%
-              </div>
+              <div className="font-mono font-bold text-sm text-[#1B365D]">{Math.round(coverage * 100)}%</div>
             </div>
           ) : (
             <div className="px-2 py-1.5 bg-[#EFE4C7]/85 rounded-sm border border-[#9E855F]/50">
@@ -246,7 +681,8 @@ const NodeStickyPopover: React.FC<NodeStickyPopoverProps> = ({
 
         {node.underConstruction && (
           <div className="px-2.5 py-1.5 bg-[#E6EFE2] border border-[#3A6B4C]/60 rounded-sm text-[11px] text-[#1E3329]">
-            正在赶工：已完成 {Math.round(node.constructionProgress)} / {node.constructionRequired} 劳动日（{pct}%）
+            正在赶工：已完成 {Math.round(node.constructionProgress)} / {node.constructionRequired} 劳动日（
+            {pct}%）
           </div>
         )}
 
@@ -266,12 +702,8 @@ const NodeStickyPopover: React.FC<NodeStickyPopoverProps> = ({
         {/* 下一步修整/改建便签 */}
         {nextBp && nextBp.requiredEra <= industrialEra && !node.underConstruction && (
           <div className="px-2.5 py-2 bg-[#FCF8EC]/90 border border-[#9E855F]/60 rounded-sm space-y-1">
-            <div className="font-bold text-xs text-[#1B365D]">
-              拟建：{nextBp.name}
-            </div>
-            <div className="text-[11px] text-[#4E3E2C] leading-snug font-fangsong">
-              {nextBp.description}
-            </div>
+            <div className="font-bold text-xs text-[#1B365D]">拟建：{nextBp.name}</div>
+            <div className="text-[11px] text-[#4E3E2C] leading-snug font-fangsong">{nextBp.description}</div>
             <div className="flex items-center justify-between text-[11px] font-mono text-[#7A4E2D] pt-0.5">
               <span>料款 ¥{nextBp.requiredCashYuan}</span>
               <span>义务工 {nextBp.requiredLaborDays} 日</span>
@@ -299,4 +731,3 @@ const NodeStickyPopover: React.FC<NodeStickyPopoverProps> = ({
     </div>
   );
 };
-
