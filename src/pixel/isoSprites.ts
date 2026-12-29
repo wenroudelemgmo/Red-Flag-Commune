@@ -10,7 +10,7 @@ const groups = {
     'house_clay house_brick house_courtyard house_stilt tree_bamboo tree_tung tree_banyan karst_peak_1 karst_peak_2'
       .split(' ')
       .map((k) => k + '_v5'),
-  props: ['waterwheel_frames_v5', 'bridge_arch_v5', 'prop_loudspeaker_v5', 'prop_sampan_v5'],
+  props: ['bridge_arch_v5', 'prop_loudspeaker_v5', 'prop_sampan_v5'],
   tiles: ['grass', 'flagstone', 'dirt', 'stone_terrace_wall'].map((k) => 'tile_' + k + '_v5'),
   crops: ['rice_sway_v5', 'sugarcane_sway_v5'],
   sprites:
@@ -18,15 +18,77 @@ const groups = {
       .split(' ')
       .map((k) => k + '_s64'),
 };
-export const manifest = Object.entries(groups).flatMap(([dir, keys]) =>
-  keys.map((key) => ({ key, url: '/assets/pixel_v5/' + dir + '/' + key + '.png' })),
+const additions = {
+  animals: ['animal_cat_s32', 'animal_chicken_s32', 'animal_duck_s32', 'animal_extras_s32'],
+  buildings: ['reservoir_dam_wide_t1', 'reservoir_dam_wide_t2', 'reservoir_dam_wide_t3'],
+  crops: ['corn_sway_v6'],
+  foliage: ['foliage_pack_v6'],
+  props: ['bridge_ramps_v6', 'river_rocks_v6', 'village_props_v6'],
+  sprites: [
+    'villager_child_boy_s64',
+    'villager_child_girl_s64',
+    'villager_crew_s64',
+    'villager_doctor_s64',
+    'villager_teacher_s64',
+  ],
+  terrain: ['karst_foothill_belt_v6', 'karst_gorge_left_v6', 'karst_gorge_right_v6', 'karst_peak_3_v6'],
+  village: [
+    'house_bamboo_yard_v6',
+    'house_brick_porch_v6',
+    'house_earth_courtyard_v6',
+    'house_stilt_slope_v6',
+    'house_timber_loft_v6',
+    'tree_camphor_v6',
+  ],
+};
+const v7 = {
+  sprites: ['farmer_work_hoe', 'woman_work_farm', 'builder_work_site', 'villager_idle_gather',
+    'herdboy_grazing', 'red_guard', 'water_buffalo_pasture', 'buffalo_plow_team',
+    'hand_tractor_trailer'].map(k => k + '_s64'),
+  animals: ['animal_dog_v7_s48'],
+  buildings: ['canal_distribution_basin_v7', 'cattle_shed_v7'],
+  props: ['era_political_festival_v7'],
+};
+const v8 = {
+  sprites: [
+    'buffalo_plow_team_v8_s64',
+    'carrier_work_v8_s64',
+    'villager_winter_male_s64',
+    'villager_winter_female_s64',
+    'villager_rain_cape_s64',
+    'villager_zhiqing_s64',
+    'villager_mourning_s64',
+  ],
+  props: ['drying_mats_v8', 'power_pole_v8', 'era_noticeboards_v8'],
+};
+const v9 = {
+  props: ['festival_night_props_v9'],
+  sprites: ['festival_crowd_v9_s64'],
+};
+const v11 = {
+  props: ['era_noticeboards_v11', 'plaza_landmarks_v11', 'village_details_v11'],
+  nature: ['tree_pomelo_v11', 'tree_banana_v11', 'tree_osmanthus_v11', 'tree_pine_v11',
+    'tree_willow_v11', 'foliage_seasonal_v11', 'karst_rocks_v11'],
+  village: ['house_lshape_yard_v11', 'house_pepper_loft_v11', 'house_horsehead_v11',
+    'house_garden_cottage_v11', 'house_creek_timber_v11'],
+  sprites: ['villager_elder_s64'],
+};
+export const manifest = [
+  { ver: 'pixel_v5', pack: groups }, { ver: 'pixel_v6', pack: additions },
+  { ver: 'pixel_v7', pack: v7 }, { ver: 'pixel_v8', pack: v8 },
+  { ver: 'pixel_v9', pack: v9 }, { ver: 'pixel_v11', pack: v11 },
+].flatMap(({ ver, pack }) =>
+  Object.entries(pack).flatMap(([dir, keys]) =>
+    keys.map((key: string) => ({ key, url: '/assets/' + ver + '/' + dir + '/' + key + '.png' })),
+  ),
 );
 export type Sizes = Record<string, { width: number; height: number }>;
 export const art: Record<string, HTMLImageElement> = {};
-let failed = 0;
+let failed = 0, skipped = 0;
 export function getIsoSpriteProgress() {
   const loaded = Object.keys(art).length;
-  return { loaded, failed, total: manifest.length, ready: loaded === manifest.length };
+  const total = manifest.length - skipped;
+  return { loaded, failed, skipped, total, ready: loaded + failed === total };
 }
 const pending = new Map<string, Promise<void>>();
 export async function preloadIsoSprites(update: (s: ReturnType<typeof getIsoSpriteProgress>) => void) {
@@ -43,8 +105,13 @@ export async function preloadIsoSprites(update: (s: ReturnType<typeof getIsoSpri
               art[key] = img;
             })
             .catch(() => {
-              failed++;
-              console.error('无法加载村图', url);
+              if (url.includes('/pixel_v8/') || url.includes('/pixel_v9/')) {
+                skipped++;
+                console.warn('可选村图未加载', url);
+              } else {
+                failed++;
+                console.error('无法加载村图', url);
+              }
             }),
         );
       }
@@ -65,8 +132,9 @@ export function cell(
   flip = false,
   foot?: number,
 ) {
-  const img = art[key],
-    w = img.width / cols,
+  const img = art[key];
+  if (!img) return;
+  const w = img.width / cols,
     h = img.height / rows;
   const left = Math.round(x - w / 2),
     top = Math.round(y - (foot ?? h));

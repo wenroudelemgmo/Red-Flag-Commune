@@ -1,6 +1,7 @@
 import React from 'react';
 import { Award, CheckCircle2, RotateCcw, Save, Skull, Stamp } from 'lucide-react';
-import { useGameStore } from '../store/gameStore';
+import { modalGateBlocked, useGameStore } from '../store/gameStore';
+import { SceneArt } from './EventModal';
 import { requiredPolicy } from './EraPoliciesModal';
 import { verifyCashFundsBalance, verifySevenAccountsBalance } from '../engine';
 import { RedSeal, RectStamp } from './RedSeal';
@@ -21,7 +22,8 @@ export const SeasonSummaryModal = ({openPolicies}:{openPolicies:()=>void}) => {
   const game = useGameStore((s) => s.game);
   const proceedSeasonSummary = useGameStore((s) => s.proceedSeasonSummary);
 
-  if (game.phase !== 'season_summary' || !game.lastSeasonReport) return null;
+  const blocked = useGameStore(modalGateBlocked);
+  if (blocked || game.phase !== 'season_summary' || !game.lastSeasonReport) return null;
 
   const r = game.lastSeasonReport;
   const due = requiredPolicy(game);
@@ -104,7 +106,8 @@ export const MvpEpilogueModal: React.FC = () => {
   const saveToLocal = useGameStore((s) => s.saveToLocal);
   const startNewGame = useGameStore((s) => s.startNewGame);
 
-  if (game.phase !== 'mvp_epilogue') return null;
+  const blocked = useGameStore(modalGateBlocked);
+  if (blocked || game.phase !== 'mvp_epilogue') return null;
 
   const decision = game.debate?.finalDecisions.find(
     (d) => d.id === game.debate?.selectedDecisionId,
@@ -122,7 +125,7 @@ export const MvpEpilogueModal: React.FC = () => {
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#120E0B]/92 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-40 bg-[#120E0B]/92 flex items-center justify-center p-4">
       <div className="vintage-stationery w-full max-w-4xl max-h-[94vh] rounded-sm border-4 border-[#5A3A22] shadow-2xl flex flex-col overflow-hidden">
         <div className="bg-[#A92420] text-[#FFF7EA] px-6 py-4 flex items-center justify-between border-b-4 border-double border-[#FFF7EA]/60">
           <div>
@@ -245,11 +248,13 @@ export const GameOverModal: React.FC = () => {
   const game = useGameStore((s) => s.game);
   const startNewGame = useGameStore((s) => s.startNewGame);
 
-  if (game.phase !== 'game_over' || !game.gameOver) return null;
+  const blocked = useGameStore(modalGateBlocked);
+  if (blocked || game.phase !== 'game_over' || !game.gameOver) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
-      <div className="vintage-stationery w-full max-w-xl rounded-sm border-4 border-[#8F1E1B] shadow-2xl p-6 space-y-4">
+    <div className="fixed inset-0 z-40 bg-black/85 flex items-center justify-center p-4">
+      <div className="vintage-stationery max-h-[92dvh] overflow-y-auto w-full max-w-xl rounded-sm border-4 border-[#8F1E1B] shadow-2xl p-6 space-y-4">
+        <SceneArt src="/assets/scenes/gameover_archive.png"/>
         <div className="flex items-center gap-3 pb-3 border-b-2 border-[#B92B27]">
           <Skull className="w-8 h-8 text-[#B92B27]" />
           <div>

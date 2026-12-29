@@ -1,387 +1,377 @@
-import React from 'react';
-import {
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  FolderOpen,
-  Gavel,
-  HelpCircle,
-  MessageSquareWarning,
-  Stamp,
-} from 'lucide-react';
-import { useGameStore } from '../store/gameStore';
-import { RectStamp, RedSeal } from './RedSeal';
+import React, { useEffect, useRef, useState } from 'react';
+import { modalGateBlocked, useGameStore } from '../store/gameStore';
+import { resolveDebateBackdrop } from '../data';
+import { CharacterArt, SceneArt } from './EventModal';
+import { RedSeal } from './RedSeal';
+import { audioManager } from '../utils/audioManager';
 
-/**
- * 历次干部大会（逐句证言拆招与举证交锋）
- * 严格遵循铁律 1、2、5：
- * - 复古双线信笺与连环画相框质感
- * - 绝不出现策划黑话或剧透标签，所有利害由开场多角色对话与现场对白自然呈现
- */
-export const CadreDebateModal: React.FC = () => {
-  const game = useGameStore((s) => s.game);
-  const nextDebateIntro = useGameStore((s) => s.nextDebateIntro);
-  const pickDebateTestimony = useGameStore((s) => s.pickDebateTestimony);
-  const pressDebateTestimony = useGameStore((s) => s.pressDebateTestimony);
-  const setBriefcaseOpen = useGameStore((s) => s.setBriefcaseOpen);
-  const finalizeDebateDecision = useGameStore((s) => s.finalizeDebateDecision);
+function Meter({ name, value, color }: { name: string; value: number; color: string }) {
+  return <div className="hall-meter">
+    {name} <strong style={{ color }}>{value}%</strong>
+    <div><div style={{ background: color, width: value + '%' }}/></div>
+  </div>;
+}
 
-  const debate = game.debate;
-  if (game.phase !== 'cadre_debate' || !debate) return null;
+function renderHighlightedText(fullText: string, revealedCount: number, phrase?: string | false) {
+  const chars = Array.from(fullText);
+  const shown = chars.slice(0, revealedCount).join('');
+  if (!phrase) return shown;
+  const at = fullText.indexOf(phrase);
+  if (at < 0) return shown;
+  const end = at + phrase.length;
+  if (shown.length <= at) return shown;
+  return <>
+    {shown.slice(0, at)}
+    <mark>{shown.slice(at, Math.min(shown.length, end))}</mark>
+    {shown.length > end ? shown.slice(end) : ''}
+  </>;
+}
 
-  const brokenCount = debate.testimonies.filter((t) => t.broken).length;
-  const currentT = debate.testimonies[debate.currentTestimonyIndex];
-  const canProceedToSign = brokenCount >= debate.minBrokenRequired;
+export function CadreDebateModal() {
+  const {
+    game, nextDebateIntro, skipDebateIntro, pickDebateTestimony, pressDebateTestimony,
+    setBriefcaseOpen, finalizeDebateDecision, answerDebateCounterChoice, clearDebateQueue,
+    debateCutIn: flash, debateQueue, briefcaseOpen,
+  } = useGameStore();
+  const blocked = useGameStore(modalGateBlocked);
 
-  return (
-    <div className="fixed inset-0 z-40 bg-[#120E0B]/92 flex items-center justify-center p-3">
-      <div className="w-full max-w-5xl max-h-[95vh] rounded-sm border-2 border-[#5A3A22] shadow-2xl flex flex-col overflow-hidden bg-[#221B15]">
-        {/* 会场顶部黑板进度槽 */}
-        <div className="chalkboard-surface px-5 py-3 border-b-4 border-[#5A3A22] flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-[11px] tracking-[0.2em] text-[#E6C97A]">
-              {debate.dateLabel} · {debate.location}
-            </div>
-            <h2 className="chalk-text text-lg font-bold tracking-wider flex items-center gap-2">
-              <Gavel className="w-5 h-5 text-[#E6C97A]" />
-              <span>{debate.title}</span>
-            </h2>
-          </div>
+  const [queueIndex, setQueueIndex] = useState(0);
+  const [shown, setShown] = useState(0);
+  const lastBeatSfxKey = useRef('');
 
-          <div className="flex items-center gap-5 text-xs">
-            <div className="w-40">
-              <div className="flex justify-between text-[#D6CEB8] mb-1">
-                <span>会场信服程度</span>
-                <strong className="font-mono text-[#AEE5BC]">{debate.persuasion}%</strong>
-              </div>
-              <div className="h-2.5 bg-[#0C1712] rounded-full overflow-hidden border border-[#F5F2E9]/25">
-                <div
-                  className="h-full bg-[#56A870] transition-all duration-300"
-                  style={{ width: `${Math.min(100, debate.persuasion)}%` }}
-                />
-              </div>
-            </div>
+  const d = game.debate;
+  const active = !blocked && game.phase === 'cadre_debate' && Boolean(d);
+  const queueBeats = debateQueue?.beats ?? [];
+  const playingQueue = active && queueBeats.length > 0;
+  const activeBeat = playingQueue ? queueBeats[Math.min(queueIndex, queueBeats.length - 1)] : null;
 
-            <div className="w-36">
-              <div className="flex justify-between text-[#D6CEB8] mb-1">
-                <span>发言底气</span>
-                <strong
-                  className={`font-mono ${
-                    debate.authority <= 30 ? 'text-[#FF8E85]' : 'text-[#F5C66E]'
-                  }`}
-                >
-                  {debate.authority}/100
-                </strong>
-              </div>
-              <div className="h-2.5 bg-[#0C1712] rounded-full overflow-hidden border border-[#F5F2E9]/25">
-                <div
-                  className={`h-full transition-all duration-300 ${
-                    debate.authority <= 30 ? 'bg-[#B92B27]' : 'bg-[#E6C97A]'
-                  }`}
-                  style={{ width: `${Math.max(0, debate.authority)}%` }}
-                />
-              </div>
-            </div>
-          </div>
+  const testimonies = d?.testimonies ?? [];
+  const index = d?.currentTestimonyIndex ?? 0;
+  const t = testimonies[index];
+  const intro = active && d?.stage === 'intro' ? d.introLines[d.introStep] ?? d.introLines[0] : null;
+  const counter = active && !playingQueue && d?.stage === 'cross_exam' && t?.counterStage === 'active'
+    ? t.counterAttack : null;
+
+  // Determine the single active text stream for Ace Attorney typewriter output.
+  const currentStreamKey = !active || !d ? ''
+    : playingQueue ? `q:${debateQueue!.nonce}:${queueIndex}`
+    : intro ? `intro:${d.id}:${d.introStep}`
+    : d.stage === 'cross_exam' && !counter && t ? `stmt:${t.id}:${t.pressed ? 1 : 0}:${t.statement}`
+    : '';
+  const currentStreamText = !active || !d ? ''
+    : activeBeat ? activeBeat.text
+    : intro ? intro.text
+    : d.stage === 'cross_exam' && !counter && t ? t.statement
+    : '';
+  const totalChars = Array.from(currentStreamText).length;
+  const complete = shown >= totalChars;
+
+  // Reset queue cursor whenever a new debate beat sequence arrives.
+  useEffect(() => {
+    setQueueIndex(0);
+  }, [debateQueue?.nonce]);
+
+  // Reset typewriter when active utterance changes, and fire per-beat impact SFX once.
+  useEffect(() => {
+    if (!currentStreamKey) {
+      setShown(0);
+      return;
+    }
+    const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setShown(reduced ? totalChars : 0);
+    if (activeBeat?.sfx && lastBeatSfxKey.current !== currentStreamKey) {
+      lastBeatSfxKey.current = currentStreamKey;
+      audioManager.playSfx(activeBeat.sfx, 0.92);
+    }
+  }, [currentStreamKey, totalChars, activeBeat?.sfx]);
+
+  // Character-by-character typewriter with Ace Attorney dialogue tick.
+  useEffect(() => {
+    if (!currentStreamKey || complete || briefcaseOpen) return;
+    const timer = window.setInterval(() => {
+      setShown((n) => n + 1);
+      audioManager.playSfx('dialogue_tick', 0.42);
+    }, 22);
+    return () => window.clearInterval(timer);
+  }, [currentStreamKey, complete, briefcaseOpen]);
+
+  function advanceLine() {
+    if (!complete) {
+      setShown(totalChars);
+      return;
+    }
+    if (playingQueue) {
+      if (queueIndex + 1 < queueBeats.length) {
+        audioManager.playSfx('paper_flip', 0.45);
+        setQueueIndex((i) => i + 1);
+      } else {
+        audioManager.playSfx('paper_flip', 0.55);
+        clearDebateQueue();
+      }
+      return;
+    }
+    if (intro) {
+      nextDebateIntro();
+    }
+  }
+
+  // Space / Enter keyboard control (strictly paused while briefcase or another modal is open).
+  useEffect(() => {
+    if (!active || briefcaseOpen) return;
+    if (!playingQueue && !intro && !(d?.stage === 'cross_exam' && !counter && !complete)) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== ' ' && e.key !== 'Enter') return;
+      if (e.target instanceof Element && e.target.closest('button:not(.hall-court-line),details,summary')) return;
+      e.preventDefault();
+      if (!e.repeat) advanceLine();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [active, briefcaseOpen, playingQueue, intro, d?.stage, counter, complete, queueIndex, queueBeats.length, totalChars]);
+
+  if (!active || !d || !t) return null;
+
+  const broken = testimonies.filter((item) => item.broken).length;
+  const phrase = t.pressed && t.pressAmendsStatement?.highlightPhrase;
+  const crowd = t.crowdChatter;
+
+  // Stage speaker & mood dynamically track every single beat (Mo vs Opponent vs Crowd!).
+  const stageSide: 'mo' | 'opponent' | 'crowd' | 'inner' = activeBeat ? activeBeat.side
+    : intro ? (intro.speakerName === '莫有成' ? 'mo' : 'opponent')
+    : 'opponent';
+  const stageSpeakerName = activeBeat
+    ? (activeBeat.side === 'crowd' ? t.speakerName : activeBeat.speakerName)
+    : (intro?.speakerName ?? t.speakerName);
+  const stageIdentity = activeBeat ? activeBeat.identity
+    : (intro?.speakerName ?? t.speakerName);
+  const stageFallback = activeBeat ? activeBeat.fallbackPortrait
+    : (intro?.portrait ?? (t.broken ? t.portraitBroken : t.pressed || counter ? t.portraitPressed : t.portraitDefault));
+  const stageMood = activeBeat ? activeBeat.mood
+    : intro ? intro.mood
+    : t.broken ? 'broken'
+    : counter ? 'angry'
+    : t.pressed && t.speakerName.includes('潘寿山') ? 'angry'
+    : undefined;
+  const stageRecoil = Boolean(activeBeat?.recoil) || Boolean(flash && ['hit', 'knockout', 'counter'].includes(flash.tone));
+
+  const reaction = activeBeat?.crowdLine
+    ?? (intro ? crowd?.onStart
+      : t.counterStage === 'cleared' && t.counterAttack ? t.counterAttack.audienceCheer
+      : t.broken || counter ? crowd?.onHit ?? t.rebuttalDialogue.audienceReaction
+      : t.pressed ? crowd?.onPress ?? '台下的人往前探了探身子，等着听他怎么答。'
+      : crowd?.onStart);
+
+  const boxSpeakerName = activeBeat ? activeBeat.speakerName : (intro?.speakerName ?? t.speakerName);
+  const boxSpeakerRole = activeBeat ? activeBeat.speakerRole : (intro?.speakerRole ?? t.speakerRole);
+
+  const pick = (i: number) => {
+    pickDebateTestimony((i + testimonies.length) % testimonies.length);
+  };
+
+  const showFinalSign = d.stage === 'final_sign' && !playingQueue;
+
+  return <div className="debate-hall fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label={d.title}>
+    <header className="hall-board">
+      <div><span>{d.location}</span>　{d.dateLabel}<h2>{d.title}</h2></div>
+      <Meter name="会场信服程度" value={d.persuasion} color="#b3e6ae"/>
+      <Meter name="发言底气" value={d.authority} color={d.authority <= 30 ? '#ff9588' : '#ffda84'}/>
+      <nav aria-label="大会发言">
+        {testimonies.map((item, i) => <button key={item.id} disabled={d.stage !== 'cross_exam' || playingQueue}
+          aria-pressed={index === i} onClick={() => pick(i)}>
+          发言 {i + 1} · {item.broken ? '已辨明 ✓' : item.counterStage === 'active' ? '反咬待破' :
+            item.pressed ? item.pressAmendsStatement ? '已改口' : '已追问' : '待质询'}
+        </button>)}
+      </nav>
+    </header>
+
+    <section className="hall-stage" data-venue={d.venueStyle ?? 'commune_hall'} data-side={stageSide}>
+      <SceneArt className="hall-backdrop" src={resolveDebateBackdrop(d.debateKey, d.venueStyle, game.year)}/>
+      <CharacterArt
+        key={`${currentStreamKey || stageIdentity}-${stageMood ?? ''}-${flash?.nonce ?? 0}`}
+        className={'pixel-art hall-speaker ' + (stageRecoil ? 'hit ' : '') + (stageSide === 'mo' || stageSide === 'inner' ? 'is-mo ' : '') + (stageSide === 'crowd' ? 'is-crowd ' : '') + (flash?.tone ?? '')}
+        name={stageSpeakerName}
+        identity={stageIdentity}
+        mood={stageMood}
+        fallback={stageFallback}
+      />
+      <div className="hall-rostrum" aria-hidden="true"/>
+      <div className="hall-crowd" aria-live="polite"><b>台下议论</b>{reaction || '会场渐渐静了下来。'}</div>
+    </section>
+
+    <article className={'wood-frame hall-script w-full max-w-[1320px]' + (counter || activeBeat?.tag?.includes('反咬') ? ' challenged' : '')} data-side={stageSide}>
+      <header>
+        <div className="hall-speaker-meta">
+          <strong>{boxSpeakerName} · {boxSpeakerRole}</strong>
+          {activeBeat?.tag && <em className={'hall-tag ' + activeBeat.side}>{activeBeat.tag}</em>}
         </div>
+        <div className="hall-header-right">
+          <span>
+            {playingQueue ? `交锋 ${queueIndex + 1} / ${queueBeats.length}`
+              : intro ? `开场发言 ${d.introStep + 1} / ${d.introLines.length}`
+              : counter ? '对方反咬一口！'
+              : `已辨明 ${broken} / ${testimonies.length} 处 · 须核明 ${d.minBrokenRequired} 处`}
+          </span>
+          {playingQueue && <button type="button" onClick={clearDebateQueue}>快进本段 ⏭</button>}
+          {intro && <button type="button" onClick={skipDebateIntro}>跳过开场直接质询</button>}
+        </div>
+      </header>
 
-        {/* 阶段 A：会场多角色开场交锋（自然演出报实数 vs 虚报的真实利害） */}
-        {debate.stage === 'intro' && (
-          <div className="flex-1 overflow-y-auto vintage-stationery p-6 flex flex-col justify-between">
-            {(() => {
-              const line = debate.introLines[debate.introStep] ?? debate.introLines[0];
-              return (
-                <>
-                  <div className="flex flex-col md:flex-row items-center gap-6 my-auto">
-                    <div className="w-48 h-60 shrink-0 comic-portrait-frame border-2 border-[#5A3A22] rounded-sm overflow-hidden flex items-end justify-center relative">
-                      <img
-                        src={line.portrait}
-                        alt={line.speakerName}
-                        className="pixel-art w-full h-full object-contain"
-                      />
-                      <div className="absolute bottom-0 inset-x-0 bg-[#231A12]/88 text-[#F5EDD9] text-center py-1 text-xs font-bold">
-                        {line.speakerName} · {line.speakerRole}
-                      </div>
-                    </div>
-
-                    <div className="flex-1 space-y-4">
-                      <div className="flex items-center justify-between pb-2 ledger-double-red">
-                        <span className="text-xs font-bold tracking-widest text-[#B92B27]">
-                          礼堂发言（{debate.introStep + 1} / {debate.introLines.length}）
-                        </span>
-                        <RectStamp text="会议记录" />
-                      </div>
-                      <blockquote className="text-lg leading-relaxed text-[#221A12] font-fangsong bg-[#FCF8EC] p-5 rounded-sm border border-[#8C7451]/65 shadow-inner">
-                        {line.text}
-                      </blockquote>
-                    </div>
-                  </div>
-
-                  <div className="mt-6 flex justify-end">
-                    <button
-                      onClick={nextDebateIntro}
-                      className="btn-red-seal px-6 py-2.5 font-bold text-sm tracking-widest rounded-sm"
-                    >
-                      {debate.introStep + 1 < debate.introLines.length
-                        ? '继续听取发言 →'
-                        : '走上发言席，逐句核对！'}
-                    </button>
-                  </div>
-                </>
-              );
-            })()}
-          </div>
+      <div className="hall-pages" key={[d.stage, d.introStep, t.id, debateQueue?.nonce ?? 0, queueIndex, t.counterStage, t.broken].join('-')}>
+        {/* 1. 统一单句对峙演出（追问、拍证反驳、反咬、绝杀、举证落空） */}
+        {playingQueue && activeBeat && (
+          <button
+            type="button"
+            className={'hall-court-line ' + activeBeat.side}
+            onClick={advanceLine}
+            aria-label={activeBeat.text}
+          >
+            <span className="hall-court-text">
+              {Array.from(activeBeat.text).slice(0, shown).join('')}
+            </span>
+            <span className="hall-court-prompt">
+              {queueIndex + 1} / {queueBeats.length}
+              {complete
+                ? <span className="story-more">{queueIndex + 1 < queueBeats.length ? '▼ 听下一句' : '▼ 回到会场'}</span>
+                : <span className="ml-2">点击 / 空格补全本句</span>}
+            </span>
+          </button>
         )}
 
-        {/* 阶段 B：逐句发言追问与翻袋据理力争 */}
-        {debate.stage === 'cross_exam' && currentT && (
-          <div className="flex-1 overflow-y-auto vintage-stationery p-5 flex flex-col gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {debate.testimonies.map((t, idx) => {
-                  const active = idx === debate.currentTestimonyIndex;
-                  return (
-                    <button
-                      key={t.id}
-                      onClick={() => pickDebateTestimony(idx)}
-                      className={`px-2.5 py-1 rounded-sm text-xs font-bold border flex items-center gap-1 transition ${
-                        active
-                          ? 'bg-[#B92B27] text-[#FFF7EA] border-[#8F1E1B]'
-                          : t.broken
-                          ? 'bg-[#E3EFE0] text-[#2F6846] border-[#3A6B4C]'
-                          : 'bg-[#FCF8EC] text-[#3B3024] border-[#8C7451]/70 hover:bg-[#EFE4C7]'
-                      }`}
-                    >
-                      {t.broken && <CheckCircle2 className="w-3 h-3" />}
-                      <span>发言 {idx + 1}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="text-xs font-mono text-[#5C5243]">
-                已辨明 <strong>{brokenCount}/{debate.testimonies.length}</strong> 处 · 须核明 {debate.minBrokenRequired} 处
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
-              <div className="md:col-span-4 comic-portrait-frame border-2 border-[#5A3A22] rounded-sm p-3 flex flex-col items-center justify-between relative overflow-hidden">
-                <div className="w-full flex justify-between items-center text-[11px] font-bold text-[#5C5243] mb-1">
-                  <span>会场发言席</span>
-                  {currentT.broken ? (
-                    <span className="text-[#2F6846]">✓ 实情已辨明</span>
-                  ) : currentT.pressed ? (
-                    <span className="text-[#B67A22]">已问出松口处</span>
-                  ) : (
-                    <span className="text-[#B92B27]">正在催压</span>
-                  )}
-                </div>
-
-                <div className="w-44 h-52 flex items-end justify-center">
-                  <img
-                    src={
-                      currentT.broken
-                        ? currentT.portraitBroken
-                        : currentT.pressed
-                        ? currentT.portraitPressed
-                        : currentT.portraitDefault
-                    }
-                    alt={currentT.speakerName}
-                    className="pixel-art w-full h-full object-contain"
-                  />
-                </div>
-
-                <div className="w-full bg-[#231A12] text-[#F5EDD9] text-center py-1.5 rounded-sm mt-2">
-                  <div className="font-bold text-sm">{currentT.speakerName}</div>
-                  <div className="text-[11px] text-[#D6CEB8]">{currentT.speakerRole}</div>
-                </div>
-              </div>
-
-              <div className="md:col-span-8 flex flex-col justify-between gap-3">
-                <div className="bg-[#FCF8EC] border-2 border-[#5A3A22] rounded-sm p-4 relative shadow-inner">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-bold text-[#1B365D] tracking-wider">
-                      第 {debate.currentTestimonyIndex + 1} 段发言
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() =>
-                          pickDebateTestimony(
-                            (debate.currentTestimonyIndex - 1 + debate.testimonies.length) %
-                              debate.testimonies.length,
-                          )
-                        }
-                        className="p-1 rounded-sm border border-[#8C7451]/60 hover:bg-[#EFE4C7]"
-                        aria-label="上一段发言"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() =>
-                          pickDebateTestimony(
-                            (debate.currentTestimonyIndex + 1) % debate.testimonies.length,
-                          )
-                        }
-                        className="p-1 rounded-sm border border-[#8C7451]/60 hover:bg-[#EFE4C7]"
-                        aria-label="下一段发言"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <p className="text-lg font-bold text-[#221A12] leading-relaxed font-fangsong">
-                    {currentT.statement}
-                  </p>
-
-                  {currentT.pressed && (
-                    <div className="mt-3 p-3 bg-[#FFF5DF] border-l-4 border-[#B67A22] text-xs space-y-1.5">
-                      <div className="font-bold text-[#7A4E2D]">
-                        莫有成追问：{currentT.pressQuestion}
-                      </div>
-                      <div className="text-[#262019] font-fangsong">
-                        {currentT.speakerName}答：{currentT.pressResponse}
-                      </div>
-                      <div className="text-[#99211D] font-kaiti pt-1">
-                        莫有成暗忖：{currentT.pressRevealsHint}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {debate.lastFeedback.type && debate.lastFeedback.type !== 'press' && (
-                  <div
-                    className={`p-3.5 rounded-sm border-2 text-xs space-y-1.5 ${
-                      debate.lastFeedback.type === 'hit'
-                        ? 'bg-[#E6F3E4] border-[#3A6B4C] text-[#1A3522]'
-                        : debate.lastFeedback.type === 'miss'
-                        ? 'bg-[#FCE5E2] border-[#B92B27] text-[#7A1B18]'
-                        : 'bg-[#EFE6CE] border-[#8C7451] text-[#3B3024]'
-                    }`}
-                  >
-                    <div className="font-bold text-sm flex items-center gap-1.5">
-                      {debate.lastFeedback.type === 'hit' ? (
-                        <CheckCircle2 className="w-4 h-4 text-[#2F6846]" />
-                      ) : debate.lastFeedback.type === 'miss' ? (
-                        <MessageSquareWarning className="w-4 h-4 text-[#B92B27]" />
-                      ) : (
-                        <HelpCircle className="w-4 h-4 text-[#7A4E2D]" />
-                      )}
-                      <span>{debate.lastFeedback.title}</span>
-                    </div>
-                    {debate.lastFeedback.lines.map((l, idx) => (
-                      <p key={idx} className="leading-relaxed font-fangsong">
-                        {l}
-                      </p>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#8C7451]/40">
-                  <div className="flex items-center gap-2">
-                    <button
-                      disabled={currentT.broken}
-                      onClick={pressDebateTestimony}
-                      className={`px-4 py-2.5 rounded-sm font-bold text-sm flex items-center gap-1.5 border transition ${
-                        currentT.broken
-                          ? 'bg-[#D8D0BE] text-[#7A6B54] border-[#A89B82] cursor-not-allowed'
-                          : 'bg-[#1B365D] hover:bg-[#132847] text-[#F4ECD8] border-[#132847]'
-                      }`}
-                    >
-                      <HelpCircle className="w-4 h-4" />
-                      <span>追问细节</span>
-                    </button>
-
-                    <button
-                      disabled={currentT.broken}
-                      onClick={() => setBriefcaseOpen(true, true)}
-                      className={`px-5 py-2.5 rounded-sm font-bold text-sm tracking-wider flex items-center gap-1.5 transition ${
-                        currentT.broken
-                          ? 'bg-[#D8D0BE] text-[#7A6B54] cursor-not-allowed'
-                          : 'btn-red-seal'
-                      }`}
-                    >
-                      <FolderOpen className="w-4 h-4" />
-                      <span>翻开档案袋 · 据理力争！</span>
-                    </button>
-                  </div>
-
-                  {canProceedToSign && (
-                    <button
-                      onClick={() => {
-                        useGameStore.setState((s) =>
-                          s.game.debate
-                            ? {
-                                game: {
-                                  ...s.game,
-                                  debate: { ...s.game.debate, stage: 'final_sign' },
-                                },
-                              }
-                            : s,
-                        );
-                      }}
-                      className="px-4 py-2.5 rounded-sm bg-[#2F6846] hover:bg-[#235236] text-[#FFF7EA] font-bold text-sm flex items-center gap-1.5 shadow"
-                    >
-                      <Stamp className="w-4 h-4" />
-                      <span>落笔签字定盘 →</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
+        {/* 2. 开场发言（逆转裁判式逐句打字机） */}
+        {!playingQueue && intro && (
+          <button
+            type="button"
+            className={'hall-court-line ' + stageSide}
+            onClick={advanceLine}
+            aria-label={intro.text}
+          >
+            <span className="hall-court-text">
+              {Array.from(intro.text).slice(0, shown).join('')}
+            </span>
+            <span className="hall-court-prompt">
+              {d.introStep + 1} / {d.introLines.length}　
+              {complete
+                ? <span className="story-more">{d.introStep + 1 < d.introLines.length ? '▼ 听下一句' : '▼ 走上发言席，逐句核对！'}</span>
+                : '点击 / 空格补全本句'}
+            </span>
+          </button>
         )}
 
-        {/* 阶段 C：最终签字领命 */}
-        {debate.stage === 'final_sign' && (
-          <div className="flex-1 overflow-y-auto vintage-stationery p-6 space-y-4">
-            <div className="flex items-center justify-between pb-2 ledger-double-red">
-              <div>
-                <h3 className="text-xl font-bold text-[#221A12]">
-                  {debate.title} · 签字表
-                </h3>
-                <p className="text-xs text-[#5C5243] mt-0.5 font-fangsong">
-                  已辨明 {brokenCount}/{debate.testimonies.length} 处实情，会场信服程度 <strong>{debate.persuasion}%</strong>。请代表大队落笔签字。
-                </p>
-              </div>
-              <RedSeal orgEra={game.orgEra} size={66} />
+        {/* 3. 反咬一口应对面板（仅在反咬交锋台词逐句演完后出现） */}
+        {!playingQueue && d.stage === 'cross_exam' && counter && (
+          <>
+            <p className="hall-counter-quote"><b>{t.speakerName}反咬：</b>{counter.opponentCounterLine}</p>
+            <p className="hall-inner-hint">莫有成暗忖　{counter.protagonistPrompt}</p>
+            <div className="hall-answers">
+              {counter.rebuttalChoices.map((choice, i) => (
+                <button className="btn-ink-ticket" key={choice.id} onClick={() => answerDebateCounterChoice(choice.id)}>
+                  <b>{'甲乙丙丁'[i]}　</b>{choice.label}
+                </button>
+              ))}
+              {!!counter.validFollowupEvidenceIds?.length && (
+                <button className="btn-red-seal" onClick={() => setBriefcaseOpen(true, true)}>
+                  再拍补证 · 当场压死！
+                </button>
+              )}
             </div>
+          </>
+        )}
 
-            {currentT?.broken && debate.lastFeedback.type === 'hit' && (
-              <div className="flex gap-4 items-center text-sm">
-                <img className="pixel-art comic-portrait-frame w-24" src={currentT.portraitBroken} alt={currentT.speakerName}/>
-                <div><RectStamp text="据理力争" />{debate.lastFeedback.lines.map((line,i)=><p key={i}>{line}</p>)}</div>
-              </div>
+        {/* 4. 证词质询主面（逐字呈现证词 + 改口高亮 + 可展开暗忖线索） */}
+        {!playingQueue && d.stage === 'cross_exam' && !counter && (
+          <>
+            <div className="hall-arrows">
+              <button type="button" onClick={() => pick(index - 1)}>◀ 上一段</button>
+              <b>第 {index + 1} 段{t.broken ? ' · 已辨明 ✓' : phrase ? ' · 已追问改口' : t.pressed ? ' · 已追问' : ''}</b>
+              <button type="button" onClick={() => pick(index + 1)}>下一段 ▶</button>
+            </div>
+            <button
+              type="button"
+              className="hall-court-line statement"
+              onClick={() => { if (!complete) setShown(totalChars); }}
+              aria-label={t.statement}
+            >
+              <span className="hall-court-text font-bold">
+                {renderHighlightedText(t.statement, shown, phrase)}
+              </span>
+              {!complete && <span className="hall-court-prompt">点击 / 空格显示整句</span>}
+            </button>
+            {t.pressed && !t.broken && (
+              <details className="hall-clue-note" open>
+                <summary>莫有成暗忖线索（已追问破绽）</summary>
+                <p>{t.pressRevealsHint}</p>
+              </details>
             )}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {debate.finalDecisions.filter(dec => debate.persuasion >= (dec.persuasionRequired ?? 0)).map((dec) => {
-                return (
-                  <button
-                    key={dec.id}
-                    onClick={() => finalizeDebateDecision(dec.id)}
-                    className="btn-ink-ticket text-left p-4 flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-base text-[#1B365D]">{dec.title}</span>
-                      </div>
-                      <p className="mt-1.5 text-xs text-[#4A3F31] font-fangsong leading-relaxed">
-                        {dec.subtitle}
-                      </p>
-                    </div>
+            {t.broken && (
+              <p className="hall-cleared-banner">✓ 此段证言已当场辨明，可切换其余发言或落笔签字定盘。</p>
+            )}
+          </>
+        )}
 
-                    <div className="mt-3 pt-2 border-t border-[#8C7451]/35 flex justify-end">
-                      <span className="text-xs font-bold text-[#B92B27] tracking-widest">
-                        以此案落笔签字 →
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
+        {/* 5. 落笔签字表（仅在最后一句绝杀对白演完后出现） */}
+        {showFinalSign && (
+          <>
+            <div className="flex items-center justify-between">
+              <b>{d.title} · 签字表</b>
+              <RedSeal orgEra={game.orgEra} size={58}/>
             </div>
-          </div>
+            <div className="hall-answers">
+              {d.finalDecisions
+                .filter((dec) => d.persuasion >= (dec.persuasionRequired ?? 0))
+                .map((dec) => (
+                  <button key={dec.id} className="btn-ink-ticket" onClick={() => finalizeDebateDecision(dec.id)}>
+                    <b>{dec.title}　·　以此案落笔签字 →</b>
+                    <span className="block text-base">{dec.subtitle}</span>
+                  </button>
+                ))}
+            </div>
+          </>
         )}
       </div>
-    </div>
-  );
-};
+
+      {playingQueue && (
+        <footer>
+          <button type="button" className="btn-red-seal" onClick={advanceLine}>
+            {!complete ? '显示整句' : queueIndex + 1 < queueBeats.length ? '继续交锋 →' : '回到发言席 →'}
+          </button>
+        </footer>
+      )}
+
+      {!playingQueue && intro && (
+        <footer>
+          <button type="button" className="btn-red-seal" onClick={advanceLine}>
+            {!complete ? '显示整句' : d.introStep + 1 < d.introLines.length ? '继续听取发言 →' : '走上发言席，逐句核对！'}
+          </button>
+        </footer>
+      )}
+
+      {!playingQueue && d.stage === 'cross_exam' && !counter && (
+        <footer>
+          <button type="button" disabled={t.broken} onClick={() => pressDebateTestimony()}>
+            {t.pressed ? '再次追问细节' : '追问细节'}
+          </button>
+          <button type="button" disabled={t.broken} className="btn-red-seal" onClick={() => setBriefcaseOpen(true, true)}>
+            翻开档案袋 · 拍证反驳！
+          </button>
+          {broken >= d.minBrokenRequired && (
+            <button type="button" className="hall-sign" onClick={() =>
+              useGameStore.setState({ game: { ...game, debate: { ...d, stage: 'final_sign' } }, debateQueue: null })
+            }>
+              落笔签字定盘 →
+            </button>
+          )}
+        </footer>
+      )}
+    </article>
+
+    {flash && <div key={flash.nonce} className={'debate-flash ' + flash.tone} aria-hidden="true">
+      <div className="impact-rays"/>
+      <div className="impact-band">
+        <CharacterArt name="莫有成" mood={game.year < 1966 ? 'slam' : undefined} fallback="/assets/portraits/mo_youcheng.png"/>
+        <b>{flash.text}</b>
+      </div>
+      <div className="impact-ring"/>
+      {(flash.tone === 'hit' || flash.tone === 'knockout') && <strong>证物拍案</strong>}
+    </div>}
+  </div>;
+}

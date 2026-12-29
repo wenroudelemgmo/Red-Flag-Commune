@@ -1,7 +1,9 @@
+import { TermTooltip } from './TermTooltip';
 import { useState } from 'react';
 import { ACT5_TRANSITION_PREAMBLE as pre, ACT5_CUT1_LAND_SPLIT as land, ACT5_CUT2_FACTORY_DISPOSAL as factory, ACT5_CUT3_WELFARE_DIRECTIVES as relief, ACT5_CUT4_FINAL_ASSEMBLY as assembly, type Act5SpeakerQuote } from '../data/act5Archive';
 import type { Directives } from '../engine/actions';
-import { useGameStore } from '../store/gameStore';
+import { modalGateBlocked, useGameStore } from '../store/gameStore';
+import { CharacterArt } from './EventModal';
 import { transact } from './EraPoliciesModal';
 import { RectStamp } from './RedSeal';
 
@@ -12,7 +14,7 @@ const money=(v:number)=>v.toLocaleString('zh-CN',{minimumFractionDigits:2,maximu
 
 function Voices({items}:{items:Act5SpeakerQuote[]}){
   return <div className="grid gap-3">{items.map(v=><figure key={v.speakerName} className="witness" style={{alignItems:'start',margin:0}}>
-    <img src={v.portrait} alt={v.speakerName+'像'} width="76" height="76" className="pixel-art shrink-0 rounded-sm border border-[#8C7451]/60 bg-[#F4ECD8]" style={{width:76,height:76,objectFit:'contain'}}/>
+    <CharacterArt name={v.speakerName} fallback={v.portrait} className="pixel-art w-[76px] h-[76px] object-contain shrink-0 rounded-sm border border-[#8C7451]/60 bg-[#F4ECD8]"/>
     <div style={{flex:'1 1 180px'}}><figcaption className="mb-1"><strong>{v.speakerName}</strong>　<small>{v.speakerRole}</small></figcaption><blockquote className="font-fangsong leading-7">{v.quote}</blockquote></div>
   </figure>)}</div>;
 }
@@ -29,7 +31,7 @@ function Welfare(){
   const [draft,setDraft]=useState<Partial<Directives>>({});
   const {fiveGuarantee,medicalStation,reservoirDredging}=draft;
   return <section className="grid gap-4">
-    <p>账面公益金 {money(g.accounts.publicWelfareYuan)} 元；在册五保 {g.population.fiveGuaranteeCount} 人。三张请示都拟好才联签，落印前可以改。</p>
+    <p>账面<TermTooltip term="公益金"/> {money(g.accounts.publicWelfareYuan)} 元，在册<TermTooltip term="五保户"/>共 {g.population.fiveGuaranteeCount} 人。三张请示都拟好才联签，落印前可以改。</p>
     {directiveKeys.map((k,i)=><fieldset key={k} className="border-t border-stone-400 pt-2"><legend className="font-bold">请示第 {i+1} 号 · {relief.items[k].title}</legend>
       <p className="mb-2">{relief.items[k].background}</p><div className="choices">{relief.items[k].options.map(o=>
         <button key={o.id} aria-pressed={draft[k]===o.id} onClick={()=>setDraft({...draft,[k]:o.id})}>
@@ -43,10 +45,11 @@ export function Act5DisposalModal(){
   const step=!d.landSplitSigned?0:!d.factoryDisposalChoice?1:!directiveKeys.every(k=>d.welfareShutdownSigned[k])?2:3;
   const f=folios[step],fields=Object.values(g.nodes).filter(n=>n.acreageMu>0);
   const [inspect,setInspect]=useState(false);
+  if(modalGateBlocked(s) || g.phase !== 'act5_disposal') return null;
   const industry=g.nodes.slot_industry.level;
   const keep=industry>=2&&g.accounts.publicAccumulationYuan>=5000&&g.trust>=75;
   if(inspect)return <div className="fixed left-1/2 -translate-x-1/2 z-50" style={{bottom:'14%'}}><button className="btn-red-seal p-3" onClick={()=>setInspect(false)}>回晒场，继续核签</button></div>;
-  return <div className="folio-backdrop"><article key={step} className="folio vintage-stationery" role="dialog" aria-modal="true" aria-labelledby="turn-folio-title">
+  return <div className="folio-backdrop z-40"><article key={step} className="folio vintage-stationery" role="dialog" aria-modal="true" aria-labelledby="turn-folio-title">
     <header><div><small>红旗生产大队　·　转轨卷　1979—1983</small><h2 id="turn-folio-title">生产大队体制转轨资产处置清单</h2></div>{d.landSplitSigned&&<button onClick={()=>setInspect(true)}>查看田界</button>}</header>
     <div className="folio-body" key={step}>
       <div className="flex items-center justify-between ledger-double-red pb-2"><div><small>{f.tag}</small><h3 className="text-xl font-bold">{f.title}</h3></div><RectStamp text={'第 '+(step+1)+' 页'}/></div>
@@ -55,12 +58,12 @@ export function Act5DisposalModal(){
         {d.factoryDisposalChoice&&<p>机厂协议：{factoryNames[d.factoryDisposalChoice]}。{d.factoryDisposalChoice==='sell_divide'&&d.distributedYuan!=null?'实分 '+money(d.distributedYuan)+' 元。':''}</p>}
         {step===3&&directiveKeys.map(k=><p key={k}>{relief.items[k].title}：{relief.items[k].options.find(o=>o.id===d.welfareDirectives[k])?.title??'未记'}。</p>)}</details>}
       <section className="docket">
-        {step===0&&<><h4>{land.documentTitle}</h4><p>{land.narrative[0]}</p><p>此册登记承包经营权，不改土地所有权。按肥瘦远近搭配抓阄，田间道和水渠须留公用。</p>
+        {step===0&&<><h4>{land.documentTitle}</h4><p>{land.narrative[0]}</p><p>实行<TermTooltip term="联产承包"/>，<TermTooltip term="分田到户"/>只登记承包经营权，不改土地所有权。按肥瘦远近搭配抓阄，田间道和水渠须留公用。</p>
           <div className="grid sm:grid-cols-2 gap-1">{fields.map(n=><p key={n.id}>{n.name}　{n.acreageMu} 亩</p>)}</div>
           <p>共 {fields.reduce((a,n)=>a+n.acreageMu,0)} 亩，{g.population.totalHouseholds} 户。{g.nodes.team3_terrace.level>=2?'三队连片石堰梯田也按丘登记。':''}</p><Voices items={land.voices}/>
           <button className="btn-red-seal p-3" onClick={()=>transact(s.executeAct5Cut1LandSplit)}>{land.actionTitle}</button></>}
         {step===1&&<><h4>{factory.documentTitle}</h4><p>{industry?factory.narrative[0]:'田分到户，留在大队账上的机具、农具和未结款项还要另开交接清册。'}</p>
-          <p>工业账面原值 {money(g.industrialBookValue)} 元；手扶拖拉机 {g.machinery.handTractors} 台，柴油泵 {g.machinery.dieselPumps} 台。</p>
+          <p>工业账面原值 {money(g.industrialBookValue)} 元，<TermTooltip term="公积金"/> {money(g.accounts.publicAccumulationYuan)} 元。手扶拖拉机 {g.machinery.handTractors} 台，柴油泵 {g.machinery.dieselPumps} 台。</p>
           {industry>0?<Voices items={factory.voices}/>:<Voices items={[factory.voices[1]]}/>}
           <p>{keep?'加工坊、周转公积金和社员联签均已具备，统营章程一并列席。':industry===0?'眼下没有投产的工坊可移交承包，本次只核清在册财物。':'统营联签尚缺'+[industry<2?'成规模的加工场':null,g.accounts.publicAccumulationYuan<5000?'周转公积金':null,g.trust<75?'社员认同':null].filter(Boolean).join('、')+'。'}</p>
           <div className="choices">{factory.options.filter(o=>o.id==='sell_divide'||(o.id==='contract_director'?industry>=1:keep)).map(o=><button key={o.id} onClick={()=>transact(()=>s.executeAct5Cut2FactoryDisposal(o.id))}><strong>{o.title}</strong><small className="block mt-1">{o.subtitle}</small></button>)}</div></>}

@@ -74,6 +74,11 @@ const zone: Record<string, MapNodeId> = {
 export const KarstSandboxMap: React.FC = () => {
   const game = useGameStore((s) => s.game),
     selected = useGameStore((s) => s.selectedNodeId);
+  const sessionId = useGameStore(s => s.sessionId);
+  const feedback = useGameStore(s => s.eventFeedback);
+  const festivalId = game.activeFestival?.eventId;
+  const venue = game.activeFestival?.venue;
+  const clearMap = !!venue || game.phase === 'festival_scene';
   const { selectNode, toggleNodeBusyIdle, setAssemblyModalOpen, setInfraSupplyModalOpen } =
     useGameStore.getState();
   const selectedNode = selected && isNodeVisibleOnMap(game, selected) ? game.nodes[selected] : null;
@@ -82,6 +87,7 @@ export const KarstSandboxMap: React.FC = () => {
     badges = useRef<Partial<Record<MapNodeId, HTMLButtonElement | null>>>({});
   const controller = useRef<(v: string) => void>(() => {}),
     [popoverAnchor, setPopoverAnchor] = useState<Point | null>(null);
+  const [activeZone, setActiveZone] = useState('红旗村部');
   const [zoomLabel, setZoomLabel] = useState(1);
   const [files, setFiles] = useState(getIsoSpriteProgress);
   useEffect(() => {
@@ -101,16 +107,17 @@ export const KarstSandboxMap: React.FC = () => {
     const el = canvas.current!,
       c = el.getContext('2d', { alpha: false });
     if (!c) return;
+    setActiveZone('红旗村部');
     const renderer = createIsoRenderer();
     let w = el.clientWidth,
       h = el.clientHeight,
       zoom = 1,
-      cx = 1480,
-      cy = 1100,
+      cx = 1800,
+      cy = 1190,
       fx = cx,
       fy = cy,
       focus = false;
-    const villageY = () => (zoom === 2 ? 1000 : Math.max(1100, 1435 - h / 2 + 85));
+    const villageY = () => (zoom === 2 ? 1150 : 1190);
     cy = fy = villageY();
     const limit = () => {
       if (w > WORLD_W || h > WORLD_H) zoom = 2;
@@ -127,8 +134,10 @@ export const KarstSandboxMap: React.FC = () => {
       return { x: e.clientX - r.left, y: e.clientY - r.top };
     };
     const hit = (p: Point) => {
+      const current = useGameStore.getState().game;
+      if (current.activeFestival || current.phase === 'festival_scene') return null;
       const q = unplace(p);
-      return hitIsoNode(useGameStore.getState().game, q.x, q.y);
+      return hitIsoNode(current, q.x, q.y);
     };
     const zoomAt = (z: number, p: Point) => {
       focus = false;
@@ -139,18 +148,29 @@ export const KarstSandboxMap: React.FC = () => {
       limit();
       selectNode(null);
     };
-    const focusZone = (name: string) => {
+    const focusZone = (name: string, offsetY = 0) => {
+      const river = name === 'riverbank' || name === '河滩';
+      const square = name === 'village' && !!useGameStore.getState().game.activeFestival;
       const reset = ['overview', '全景', '复位', 'reset', 'all'].includes(name);
       const n = reset
         ? 'hq_granary'
         : (zone[name] ?? (ids.includes(name as MapNodeId) ? (name as MapNodeId) : undefined));
-      if (!n || !isNodeVisibleOnMap(useGameStore.getState().game, n)) return false;
-      if (reset) zoom = 1;
-      const a = getMapAnchor(n);
-      fx = n === 'hq_granary' ? 1480 : a.x;
-      fy = n === 'hq_granary' ? villageY() : a.y;
+      if (river || square) {
+        fx = river ? 2130 : 1800;
+        fy = (river ? 1615 : 1215) + offsetY;
+        // Tall displays can run out of map below the river at 1×.
+        if (fy + h / (2 * zoom) > WORLD_H || fx + w / (2 * zoom) > WORLD_W) zoom = 2;
+        held.clear();
+      } else {
+        if (!n || !isNodeVisibleOnMap(useGameStore.getState().game, n)) return false;
+        if (reset) zoom = 1;
+        const a = getMapAnchor(n);
+        fx = n === 'hq_granary' ? 1800 : a.x;
+        fy = n === 'hq_granary' ? villageY() : a.y;
+      }
       fx = clamp(fx, w / (2 * zoom), WORLD_W - w / (2 * zoom));
       fy = clamp(fy, h / (2 * zoom), WORLD_H - h / (2 * zoom));
+      setActiveZone(controls.find(label => zone[label] === n && !!n) ?? '');
       focus = true;
       selectNode(null);
       return true;
@@ -172,7 +192,11 @@ export const KarstSandboxMap: React.FC = () => {
     window.__RED_FLAG_MAP_CAMERA__ = api;
     controller.current = (name) => {
       if (name === '1×' || name === '2×') zoomAt(name === '1×' ? 1 : 2, { x: w / 2, y: h / 2 });
-      else focusZone(name);
+      else {
+        const state = useGameStore.getState();
+        const covered = state.game.activeFestival && (state.game.phase === 'event_modal' || state.eventFeedback);
+        focusZone(name, covered ? 130 : 0);
+      }
     };
     const abort = new AbortController(),
       opts = { signal: abort.signal },
@@ -422,9 +446,11 @@ export const KarstSandboxMap: React.FC = () => {
         top = Math.round(cy * zoom - h / 2);
       c.imageSmoothingEnabled = false;
       c.setTransform(zoom, 0, 0, zoom, -left, -top);
+      const effectiveTimeOfDay = s.eventFeedback?.timeOfDay ?? s.game.timeOfDay;
+      const renderGame = effectiveTimeOfDay === s.game.timeOfDay ? s.game : { ...s.game, timeOfDay: effectiveTimeOfDay };
       renderer(
         c,
-        s.game,
+        renderGame,
         clock,
         left / zoom,
         top / zoom,
@@ -441,7 +467,12 @@ export const KarstSandboxMap: React.FC = () => {
       obs.disconnect();
       if (window.__RED_FLAG_MAP_CAMERA__ === api) delete window.__RED_FLAG_MAP_CAMERA__;
     };
-  }, [selectNode]);
+  }, [selectNode, sessionId]);
+  useEffect(() => {
+    if (venue && (game.phase === 'event_modal' || game.phase === 'festival_scene' || feedback)) {
+      controller.current(venue === 'riverbank' ? 'riverbank' : 'village');
+    }
+  }, [festivalId, venue, game.phase, feedback, sessionId]);
   return (
     <main
       ref={containerRef}
@@ -460,7 +491,7 @@ export const KarstSandboxMap: React.FC = () => {
           display: 'block',
         }}
       />
-      {ids
+      {!clearMap && ids
         .filter((id) => isNodeVisibleOnMap(game, id))
         .map((id) => (
           <button
@@ -489,7 +520,7 @@ export const KarstSandboxMap: React.FC = () => {
             {game.nodes[id].underConstruction ? ' · 修建' : ''}
           </button>
         ))}
-      <nav
+      {!clearMap && <nav
         aria-label="沙盘镜头"
         className="absolute left-2 flex flex-wrap gap-0.5 p-1 rounded-sm border border-[#806142] text-[#fff2cb] shadow-md"
         style={{
@@ -504,14 +535,14 @@ export const KarstSandboxMap: React.FC = () => {
             key={n}
             className="px-1.5 py-1 hover:bg-[#806447] focus-visible:outline-amber-200"
             aria-label={n}
-            aria-pressed={n.endsWith('×') ? n === zoomLabel + '×' : undefined}
-            style={{ background: n === zoomLabel + '×' ? '#997141' : undefined }}
+            aria-pressed={n.endsWith('×') ? n === zoomLabel + '×' : n === activeZone}
+            style={{ background: n === activeZone ? '#a33e2c' : n === zoomLabel + '×' ? '#997141' : undefined }}
             onClick={() => controller.current(n)}
           >
             {n}
           </button>
         ))}
-      </nav>
+      </nav>}
       {!files.ready && (
         <span
           role="status"
@@ -521,7 +552,7 @@ export const KarstSandboxMap: React.FC = () => {
           {files.failed ? '村图加载失败' : '正在铺开村图'} {files.loaded + files.failed}/{files.total}
         </span>
       )}
-      {selectedNode && popoverAnchor && (
+      {!clearMap && selectedNode && popoverAnchor && (
         <NodeStickyPopover
           node={selectedNode}
           anchor={popoverAnchor}

@@ -20,3 +20,9 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Intermediate art/QA scratch workspaces
+work_v*/
+work_sprites/
+.forge/
+

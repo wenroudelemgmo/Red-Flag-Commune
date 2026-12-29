@@ -3,6 +3,8 @@ import { ArrowRight, FolderOpen, SlidersHorizontal, Volume2, VolumeX } from 'luc
 import { audioManager } from '../utils/audioManager';
 import { useGameStore } from '../store/gameStore';
 
+const volumeLabels = {bgm: '配乐', ambient: '环境', sfx: '动作'};
+
 export function SoundPanel() {
   const muted = useGameStore(s=>s.game.muted);
   const toggle = useGameStore(s=>s.toggleMute);
@@ -21,7 +23,7 @@ export function SoundPanel() {
     <button title="调节音量" aria-expanded={open} onClick={()=>setOpen(!open)}><SlidersHorizontal/></button>
     {open && <div className="mix">
       <b>{muted?'已静音':'声音调节'}</b>
-      {(['sfx','ambient'] as const).map(bus=><label key={bus}>{bus==='sfx'?'动作':'环境'}
+      {(['bgm','ambient','sfx'] as const).map(bus=><label key={bus}>{volumeLabels[bus]}
         <input type="range" min={0} max={100} defaultValue={Math.round(audioManager.volume(bus)*100)}
           onChange={e=>audioManager.volume(bus,e.target.valueAsNumber/100)}
           onPointerUp={()=>{if(bus==='sfx')audioManager.playSfx('abacus')}}/>

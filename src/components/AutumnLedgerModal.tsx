@@ -1,3 +1,4 @@
+import { TermTooltip } from './TermTooltip';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, Scale, Stamp, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
@@ -110,25 +111,25 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
                   <table className="w-full text-xs font-mono mt-2.5 border-collapse">
                     <tbody>
                       <tr className="border-b border-[#8C7451]/30">
-                        <td className="py-1.5 font-serif text-[#4A3F31]">公积金（农田基建与购料专款）</td>
+                        <td className="py-1.5 font-serif text-[#4A3F31]"><TermTooltip term="公积金"/>（农田基建与购料专款）</td>
                         <td className="py-1.5 text-right font-bold text-[#1B365D]">
                           ¥{game.accounts.publicAccumulationYuan.toFixed(2)}
                         </td>
                       </tr>
                       <tr className="border-b border-[#8C7451]/30">
-                        <td className="py-1.5 font-serif text-[#4A3F31]">公益金（五保与卫生救济专款）</td>
+                        <td className="py-1.5 font-serif text-[#4A3F31]"><TermTooltip term="公益金"/>（五保与卫生救济专款）</td>
                         <td className="py-1.5 text-right font-bold text-[#2F6846]">
                           ¥{game.accounts.publicWelfareYuan.toFixed(2)}
                         </td>
                       </tr>
                       <tr className="border-b border-[#8C7451]/30">
-                        <td className="py-1.5 font-serif text-[#4A3F31]">生产费基金（农具种苗周转）</td>
+                        <td className="py-1.5 font-serif text-[#4A3F31]"><TermTooltip term="生产费"/>基金（农具种苗周转）</td>
                         <td className="py-1.5 text-right font-bold text-[#7A4E2D]">
                           ¥{game.accounts.productionFeeFundYuan.toFixed(2)}
                         </td>
                       </tr>
                       <tr className="border-b border-[#8C7451]/30">
-                        <td className="py-1.5 font-serif text-[#4A3F31]">待分配现款（本季售蔗副业结余）</td>
+                        <td className="py-1.5 font-serif text-[#4A3F31]"><TermTooltip term="待分配现金"/>（本季售蔗副业结余）</td>
                         <td className="py-1.5 text-right font-bold text-[#1B365D]">
                           ¥{(game.accounts.pendingDistributionCashYuan ?? 0).toFixed(2)}
                         </td>
@@ -186,14 +187,14 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
                       </div>
                     </div>
                     <div className="p-2.5 bg-[#F5ECD7] border border-[#8C7451]/50 rounded-sm">
-                      <div className="font-serif text-[#5C5243]">最近工分单日分值</div>
+                      <div className="font-serif text-[#5C5243]">最近<TermTooltip term="工分"/>单日分值</div>
                       <div className="font-bold text-base text-[#B92B27] mt-0.5">
                         {game.accounts.lastWorkdayValueYuan > 0
                           ? `¥${game.accounts.lastWorkdayValueYuan.toFixed(2)} / 日`
                           : '待秋收决算核定'}
                       </div>
                       <div className="font-serif text-[11px] text-[#5C5243]">
-                        10 工分 = 1 劳动日
+                        10 工分 = 1 <TermTooltip term="劳动日"/>
                       </div>
                     </div>
                   </div>
@@ -207,7 +208,7 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
                   <span>三、四类社员户群灶口存粮实况</span>
                 </h3>
                 <p className="text-xs text-[#5C5243] font-fangsong leading-relaxed">
-                  算口粮不能光看全社平均数，须紧盯弱劳力多口户与五保老人灶头，谨防青黄不接时断炊。
+                  算口粮不能光看全社平均数，须紧盯弱劳力多口户与<TermTooltip term="五保户"/>的灶头，谨防青黄不接时断炊。
                 </p>
 
                 <div className="space-y-2.5">
@@ -297,7 +298,7 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs font-mono bg-[#F0E6CC] p-3 rounded-sm border border-[#8C7451]/50">
                     <div className="space-y-1">
                       <div className="font-bold text-[#1B365D] font-serif text-sm">
-                        ① 泥砖粮仓湿谷折干复秤
+                        ① 泥砖粮仓<TermTooltip term="湿谷折干"/>复秤
                       </div>
                       <div>
                         原秤湿谷（含水 {(auditCase.moistureBefore * 100).toFixed(0)}%）：
@@ -392,7 +393,7 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
                           </td>
                         </tr>
                         <tr className="border-b border-[#8C7451]/30">
-                          <td className="py-1.5 font-serif text-[#4A3F31]">1. 实交国家农业税公粮与定购</td>
+                          <td className="py-1.5 font-serif text-[#4A3F31]">1. 实交国家农业税<TermTooltip term="公粮"/>与<TermTooltip term="统购"/>粮</td>
                           <td className="py-1.5 text-right text-[#B92B27]">
                             −{Math.round(plan.taxAndQuotaPaidJin).toLocaleString()} 斤
                           </td>
@@ -451,7 +452,7 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
 
                       <div>
                         <div className="flex justify-between">
-                          <span>基本口粮按人头占比（余下按工分）：</span>
+                          <span>基本口粮按人头占比（余下按<TermTooltip term="工分"/>）：</span>
                           <strong className="font-mono text-[#1B365D]">
                             {Math.round(plan.basicRationRatio * 100)}% 人头 /{' '}
                             {Math.round((1 - plan.basicRationRatio) * 100)}% 工分
@@ -473,7 +474,7 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
 
                       <div>
                         <div className="flex justify-between">
-                          <span>申购平价返销粮（¥0.068/斤）：</span>
+                          <span>申购<TermTooltip term="平价返销粮"/>（¥0.068/斤）：</span>
                           <strong className="font-mono text-[#2F6846]">
                             {plan.buyResaleGrainJin.toLocaleString()} 斤（耗现 ¥
                             {Math.round(plan.buyResaleGrainJin * 0.068)}）
@@ -508,7 +509,7 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
                             : 'bg-[#E7F0E4] border-[#3A6B4C] text-[#1E3329]'
                         }`}
                       >
-                        分配后弱劳力户与五保老人户内余粮可撑：{Math.round(report.weakCohortDaysAfter)} 天
+                        分配后弱劳力户与<TermTooltip term="五保户"/>余粮可撑：{Math.round(report.weakCohortDaysAfter)} 天
                       </div>
                     </div>
                   </section>
@@ -526,7 +527,7 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
                         </div>
                       </div>
                       <div>
-                        <span className="font-serif text-[#5C5243]">参加分配总劳动日：</span>
+                        <span className="font-serif text-[#5C5243]">参加分配总<TermTooltip term="劳动日"/>：</span>
                         <div className="font-bold text-sm text-[#1B365D]">
                           {Math.round(game.accounts.ytdLaborDaysTotal).toLocaleString()} 日
                         </div>
@@ -538,7 +539,7 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
                         </div>
                       </div>
                       <div>
-                        <span className="font-serif text-[#5C5243]">单日工分分值：</span>
+                        <span className="font-serif text-[#5C5243]">单日<TermTooltip term="工分"/>分值：</span>
                         <div className="font-bold text-lg text-[#B92B27]">
                           ¥{report.workdayValueYuan.toFixed(2)} / 日
                         </div>
@@ -548,7 +549,7 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
                     <div className="space-y-2.5 text-xs">
                       <div>
                         <div className="flex justify-between">
-                          <span>提留公积金比例（章程上限 8%）：</span>
+                          <span>提留<TermTooltip term="公积金"/>比例（章程上限 8%）：</span>
                           <strong className="font-mono">
                             {(plan.accumulationRate * 100).toFixed(1)}%
                           </strong>
@@ -569,7 +570,7 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
 
                       <div>
                         <div className="flex justify-between">
-                          <span>提留公益金比例（照料五保与医疗）：</span>
+                          <span>提留<TermTooltip term="公益金"/>比例（照料五保与医疗）：</span>
                           <strong className="font-mono">
                             {(plan.welfareRate * 100).toFixed(1)}%
                           </strong>
@@ -590,7 +591,7 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
 
                       <div>
                         <div className="flex justify-between">
-                          <span>干部社务补贴劳动日占比（章程不得超 2%）：</span>
+                          <span>干部社务补贴<TermTooltip term="劳动日"/>占比（章程不得超 2%）：</span>
                           <strong
                             className={`font-mono ${
                               report.cadreSubsidyViolation ? 'text-[#B92B27]' : 'text-[#2F6846]'

@@ -1,6 +1,8 @@
+import { TermTooltip } from './TermTooltip';
 import React from 'react';
 import { ArrowRight, FileCheck2, Stamp } from 'lucide-react';
-import { useGameStore } from '../store/gameStore';
+import { modalGateBlocked, useGameStore } from '../store/gameStore';
+import { SceneArt } from './EventModal';
 import { RedSeal, RectStamp } from './RedSeal';
 
 /**
@@ -10,7 +12,8 @@ export const CommuneTransitionModal: React.FC = () => {
   const game = useGameStore((s) => s.game);
   const confirmTransitionToCommune = useGameStore((s) => s.confirmTransitionToCommune);
 
-  if (game.phase !== 'commune_transition') return null;
+  const blocked = useGameStore(modalGateBlocked);
+  if (blocked || game.phase !== 'commune_transition') return null;
 
   const m = game.communeTransition;
 
@@ -30,6 +33,7 @@ export const CommuneTransitionModal: React.FC = () => {
         </div>
 
         <div className="p-5 overflow-y-auto space-y-4">
+          <SceneArt src="/assets/scenes/commune_transition_1958.png"/>
           <div className="grid grid-cols-1 md:grid-cols-3 items-center gap-3 bg-[#EFE6CE] p-3.5 rounded-sm border border-[#8C7451]/60">
             <div className="flex flex-col items-center text-center">
               <RedSeal orgEra="advanced_coop" size={80} className="opacity-70 grayscale-[0.2]" />
@@ -84,7 +88,7 @@ export const CommuneTransitionModal: React.FC = () => {
                 </div>
               </div>
               <div className="p-2.5 bg-[#F4ECD8] rounded-sm border border-[#8C7451]/40">
-                <div className="font-serif text-[#5C5243]">结转未兑工分劳动日</div>
+                <div className="font-serif text-[#5C5243]">结转未兑<TermTooltip term="工分"/>（折<TermTooltip term="劳动日"/>）</div>
                 <div className="font-bold text-base text-[#1B365D] mt-0.5">
                   {Math.round(m.unpaidWorkdaysCarried).toLocaleString()} 日
                 </div>

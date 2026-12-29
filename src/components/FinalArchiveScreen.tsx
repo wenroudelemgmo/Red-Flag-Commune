@@ -1,4 +1,6 @@
-import { useGameStore } from '../store/gameStore';
+import { modalGateBlocked, useGameStore } from '../store/gameStore';
+import { resolveEndingTapestry } from '../data';
+import { SceneArt } from './EventModal';
 import type { GameState } from '../engine/types';
 import { ACT5_CUT3_WELFARE_DIRECTIVES as relief, ACT5_LEGACY_DIMENSIONS as dimensions, getAct5EndingArchive, type LegacyDimensionKey, type Act5EndingArchiveDetail } from '../data/act5Archive';
 import { directiveKeys, factoryNames } from './Act5DisposalModal';
@@ -33,10 +35,13 @@ function marginNote(g:GameState,key:LegacyDimensionKey,value:number){
 }
 export function FinalArchiveScreen(){
   const {game:g,saveToLocal,enterVillageOffice}=useGameStore();
+  const blocked = useGameStore(modalGateBlocked);
+  if (blocked || g.phase !== 'final_archive') return null;
   const d=g.disposalAct5, detail=d.endingId?getAct5EndingArchive(d.endingId):undefined;
   const folio=detail?yearbook(g,detail):undefined;
   const works=Object.values(g.nodes).filter(n=>n.level>=2||(n.id.startsWith('slot_')&&n.level>0));
-  return <main className="folio-backdrop archive" aria-label="红旗村志"><article className="folio vintage-stationery"><div className="folio-body">
+  return <main className="folio-backdrop archive z-40" role="dialog" aria-modal="true" aria-label="红旗村志"><article className="folio vintage-stationery"><div className="folio-body">
+    <SceneArt src={resolveEndingTapestry(d.endingId)}/>
     <div className="flex items-center justify-between ledger-double-red pb-3"><div><small>广西 · 桂北乡村档案　永久留存</small><h1 className="text-xl sm:text-2xl text-[#86241e] font-bold">红旗村志 · 二十六年封账与后记</h1></div><RedSeal orgEra={g.orgEra} size={76} animate/></div>
     <article className="docket"><small>{detail?.eraTag??'红旗村 · 旧卷续记'}</small><h2 className="text-2xl font-bold">{detail?.headline??d.endingHeadline??'旧簿待考'}</h2>
       {folio?<p className="font-fangsong leading-7">{folio.lead}</p>:d.endingChronicle?.map((p,i)=><p key={i}>{p}</p>)}</article>
@@ -52,6 +57,7 @@ export function FinalArchiveScreen(){
     <details className="docket"><summary className="cursor-pointer font-bold">翻查村库实物、现款与工程底单</summary>
       <p>识字率 {g.population.literacyRate.toFixed(1)}%　仓粮 {Math.round(g.granary.edibleGrainJin).toLocaleString('zh-CN')} 斤　现款 {yuan(g.accounts.cashYuan)} 元</p>
       <p>固定财产 {yuan(g.accounts.fixedAssetsYuan)} 元；留村手扶机 {g.machinery.handTractors} 台、柴油泵 {g.machinery.dieselPumps} 台。</p><p>存续工程：{works.map(x=>x.name).join('、')||'无在册扩建工程'}。</p></details>
-    <div className="flex flex-wrap justify-between gap-3 border-t border-stone-500 pt-3"><button className="btn-ink-ticket p-2" onClick={saveToLocal}>封存本卷</button><button className="btn-red-seal px-5 py-2" onClick={enterVillageOffice}>另启新卷（一九五七年秋）</button></div>
-  </div></article></main>;
+    </div>
+    <footer className="flex flex-wrap justify-between gap-2 border-t border-stone-500 p-3"><button className="btn-ink-ticket p-2" onClick={saveToLocal}>封存本卷</button><button className="btn-red-seal px-5 py-2" onClick={enterVillageOffice}>另启新卷（一九五七年秋）</button></footer>
+  </article></main>;
 }

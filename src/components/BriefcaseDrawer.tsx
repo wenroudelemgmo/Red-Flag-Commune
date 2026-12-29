@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { BookOpen, CheckCircle2, Stamp, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
-import type { EvidenceCategory } from '../engine/types';
+import type { EvidenceCard, EvidenceCategory, GameState } from '../engine/types';
+import { EVIDENCE_LIFECYCLE, RED_HEADER_DOCS } from '../data';
 import { RectStamp } from './RedSeal';
 
 const TABS: Array<{ id: EvidenceCategory; short: string }> = [
@@ -11,24 +12,92 @@ const TABS: Array<{ id: EvidenceCategory; short: string }> = [
   { id: 'policy_doc', short: '红头文件' },
 ];
 
-/**
- * 复古牛皮纸【支书档案袋】抽屉（入口统一设在底部桌面主菜单第 4 按钮）
- * 彻底清除所有打破第四面墙的“证据卡/防穿越/未来锁”元文本。
- */
+export function isCardArchived(cardId: string, game: GameState): boolean {
+  const meta = EVIDENCE_LIFECYCLE[cardId];
+  if (meta?.validUntilYear === undefined) return false;
+  if (game.phase === 'cadre_debate' && game.debate && meta.relevantDebateKeys?.includes(game.debate.debateKey)) return false;
+  return game.year > meta.validUntilYear;
+}
+
 export const BriefcaseDrawer: React.FC = () => {
   const game = useGameStore((s) => s.game);
   const open = useGameStore((s) => s.briefcaseOpen);
   const selectMode = useGameStore((s) => s.briefcaseSelectMode);
   const setBriefcaseOpen = useGameStore((s) => s.setBriefcaseOpen);
   const presentDebateEvidence = useGameStore((s) => s.presentDebateEvidence);
+  const preview = useGameStore(s => s.openRedHeaderDocPreview);
 
   const [activeTab, setActiveTab] = useState<EvidenceCategory>('ledger_stats');
 
   if (!open) return null;
 
-  const cards = game.evidenceBag.filter((c) => c.category === activeTab && c.unlocked);
+  const tabs = TABS.map(tab => {
+    const activeCards: EvidenceCard[] = [], archivedCards: EvidenceCard[] = [];
+    for (const card of game.evidenceBag) {
+      if (card.category === tab.id && card.unlocked)
+        (isCardArchived(card.id, game) ? archivedCards : activeCards).push(card);
+    }
+    return { ...tab, activeCards, archivedCards };
+  });
+  const { activeCards, archivedCards } = tabs.find(tab => tab.id === activeTab)!;
+  const docs = activeTab === 'policy_doc' ? RED_HEADER_DOCS.filter(d => game.readRedHeaderDocIds.includes(d.id)) : [];
   const canPresent =
     selectMode && game.phase === 'cadre_debate' && game.debate?.stage === 'cross_exam';
+
+  function renderCard(card: EvidenceCard, archived = false) {
+    return (
+              <div
+                key={card.id}
+                className={`rounded-sm border p-4 border-[#8C7451] ${archived ? 'bg-[#E9DFC9] saturate-50' : 'bg-[#FCF8EC] shadow-sm'}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="px-1.5 py-0.5 text-xs font-mono font-bold bg-[#1B365D] text-[#F4ECD8] rounded-sm">
+                        档号 {card.code}
+                      </span>
+                      <h3 className="font-bold text-base text-[#221A12]">{card.title}</h3>
+                    </div>
+                    <div className="text-[11px] text-[#5C5243] mt-1 font-fangsong">
+                      日期：{card.acquiredDate} · 经手见证：{card.holder}
+                    </div>
+                  </div>
+                  <span className="text-[#2F6846] text-xs flex items-center gap-1 font-bold shrink-0">
+                    <CheckCircle2 className="w-4 h-4" /> 已收存
+                  </span>
+                </div>
+
+                <p className="mt-2.5 text-[15px] text-[#1B365D] font-medium leading-relaxed font-fangsong">
+                  {card.summary}
+                </p>
+                <ul className="mt-2 space-y-1 text-sm leading-relaxed text-[#342C22] list-disc pl-5 font-fangsong">
+                  {card.details.map((line, i) => (
+                    <li key={i} className="leading-relaxed">
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2.5 px-2.5 py-1.5 bg-[#EFE6CE] border-l-2 border-[#8C7451] text-xs text-[#5C5243] font-kaiti">
+                  <strong>支书批注：</strong>
+                  {card.cannotProve}
+                </div>
+
+                {archived && <p className="mt-3 text-sm leading-relaxed">往期归档说明：{EVIDENCE_LIFECYCLE[card.id].archiveNote}
+                  {canPresent && <small className="block">往期旧卷（本场会议不再适用）</small>}</p>}
+                {canPresent && !archived && (
+                  <div className="mt-3 flex justify-end">
+                    <button
+                      onClick={() => presentDebateEvidence(card.id)}
+                      className="btn-red-seal px-4 py-2 font-bold text-sm rounded-sm flex items-center gap-1.5 tracking-widest"
+                    >
+                      <Stamp className="w-4 h-4" />
+                      <span>拍出这份实据 · 据理力争！</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+    );
+  }
 
   return (
     <div
@@ -66,10 +135,8 @@ export const BriefcaseDrawer: React.FC = () => {
 
         {/* 四大纸质标签页 */}
         <div className="grid grid-cols-4 gap-1 px-4 pt-3 bg-[#7D5B30]/20 border-b border-[#6B4E2A]">
-          {TABS.map((tab) => {
-            const count = game.evidenceBag.filter(
-              (c) => c.category === tab.id && c.unlocked,
-            ).length;
+          {tabs.map((tab) => {
+            const old = tab.archivedCards.length;
             const active = activeTab === tab.id;
             return (
               <button
@@ -82,72 +149,31 @@ export const BriefcaseDrawer: React.FC = () => {
                 }`}
               >
                 <div className="truncate">{tab.short}</div>
-                <div className="text-[10px] font-mono opacity-80">({count}份)</div>
+                <div className="text-xs">({tab.activeCards.length}份) {!!old && <span className="opacity-75">+{old}旧档</span>}</div>
               </button>
             );
           })}
         </div>
 
         {/* 档案底单列表 */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3 paper-surface">
-          {cards.length === 0 ? (
+        <div key={activeTab} className="flex-1 overflow-y-auto p-4 space-y-3 paper-surface">
+          {!!docs.length && <details className="text-sm text-[#842623]">
+            <summary className="cursor-pointer font-bold py-2">重阅红头原文（{docs.length} 份）</summary>
+            {docs.map(doc => <button key={doc.id} onClick={() => preview(doc.id)}
+              className="block w-full text-left py-2 border-t border-[#997C51] hover:underline">{doc.docNumber} · {doc.title}</button>)}
+          </details>}
+          {!activeCards.length && !archivedCards.length && !docs.length ? (
             <div className="rounded-sm border border-dashed border-[#8C7451]/70 bg-[#FCF8EC]/80 px-5 py-10 text-center">
               <p className="text-sm text-[#4A3F31] font-fangsong leading-relaxed">
                 眼下袋里尚未收存此类底单，往后办完复秤、丈量或走访后便会装进来。
               </p>
             </div>
-          ) : (
-            cards.map((card) => (
-              <div
-                key={card.id}
-                className="rounded-sm border p-4 transition bg-[#FCF8EC] border-[#8C7451] shadow-sm"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-1.5 py-0.5 text-xs font-mono font-bold bg-[#1B365D] text-[#F4ECD8] rounded-sm">
-                        档号 {card.code}
-                      </span>
-                      <h3 className="font-bold text-base text-[#221A12]">{card.title}</h3>
-                    </div>
-                    <div className="text-[11px] text-[#5C5243] mt-1 font-fangsong">
-                      日期：{card.acquiredDate} · 经手见证：{card.holder}
-                    </div>
-                  </div>
-                  <span className="text-[#2F6846] text-xs flex items-center gap-1 font-bold shrink-0">
-                    <CheckCircle2 className="w-4 h-4" /> 已收存
-                  </span>
-                </div>
-
-                <p className="mt-2.5 text-sm text-[#1B365D] font-medium leading-relaxed font-fangsong">
-                  {card.summary}
-                </p>
-                <ul className="mt-2 space-y-1 text-xs text-[#342C22] list-disc pl-5 font-fangsong">
-                  {card.details.map((line, i) => (
-                    <li key={i} className="leading-relaxed">
-                      {line}
-                    </li>
-                  ))}
-                </ul>
-                <div className="mt-2.5 px-2.5 py-1.5 bg-[#EFE6CE] border-l-2 border-[#8C7451] text-[11px] text-[#5C5243] font-kaiti">
-                  <strong>支书批注：</strong>
-                  {card.cannotProve}
-                </div>
-
-                {canPresent && (
-                  <div className="mt-3 flex justify-end">
-                    <button
-                      onClick={() => presentDebateEvidence(card.id)}
-                      className="btn-red-seal px-4 py-2 font-bold text-sm rounded-sm flex items-center gap-1.5 tracking-widest"
-                    >
-                      <Stamp className="w-4 h-4" />
-                      <span>拍出这份实据 · 据理力争！</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))
-          )}
+          ) : null}
+          {activeCards.map(card => renderCard(card))}
+          {archivedCards.length > 0 && <details className="space-y-3 text-[#59452D]">
+            <summary className="cursor-pointer border-y border-[#997C51] py-3 text-sm font-bold">历史封存旧卷（{archivedCards.length} 份已过时效 · 点击展开查阅）</summary>
+            {archivedCards.map(card => renderCard(card, true))}
+          </details>}
         </div>
       </div>
     </div>

@@ -85,6 +85,30 @@ export const DEBATE_1958_TESTIMONIES: DebateTestimony[] = [
       '“嗨，试验田不是在河谷那片好田搞的嘛？既然试验田能增产，全大队三千亩一块儿按水田翻番往上提指标，把山坡地和林坡也算进高产盘子，不就正好凑齐公社的跃进大数了！”',
     pressRevealsHint:
       '不对，报纸登的是外县，哪能拿来硬套红旗村？咱全队三千亩里一大半是高坡旱地和蔗林坡，那二十亩河谷试验田也不过小幅增产——翻开档案袋，把田亩分册或试验田对比单拿出来亮亮！',
+    shoutText: '慢着！',
+    pressDialogue: [
+      {
+        speaker: 'mo',
+        name: '莫有成',
+        text: '“韦支书，环江的稻谷咱们没亲手过秤，先谈脚底下红旗村——你拿我们河谷二十亩试验田去套三千亩，可曾查过这二十亩实增几成，又查过三千亩里几亩是高坡旱地和蔗林坡？”',
+      },
+      {
+        speaker: 'opponent',
+        name: '韦尚义',
+        text: '“嗨，试验田既在河谷长得好，全大队三千亩一块儿照水田翻番提指标，把山坡林坡一并凑进跃进大盘，公社面上才好看嘛！”',
+      },
+      {
+        speaker: 'crowd',
+        name: '山区大队代表',
+        text: '（台下几排靠墙坐的山区队长立刻交头接耳）“甘蔗林坡和陡坡玉米地也照水田翻番报稻谷？石潭怕不是没见过三跑田！”',
+      },
+    ],
+    crowdChatter: {
+      onStart: '礼堂前排有人哗啦啦抖开九月十八日的报纸，邻队几个干部顺势起哄叫好。',
+      onPress: '听莫有成问起河谷与山坡亩数，后排几个山区大队支书齐刷刷坐直了身子。',
+      onHit: '“对！高坡玉米和甘蔗林哪能按水田报稻谷！”台下响起一片压不住的附和声。',
+      onMiss: '韦尚义把报纸卷在手心一拍，前排立刻有人嘀咕红旗大队答非所问。',
+    },
     validEvidenceIds: ['ev_a_land_ledger', 'ev_b_trial_plot'],
     rebuttalDialogue: {
       protagonistLine:
@@ -120,6 +144,36 @@ export const DEBATE_1958_TESTIMONIES: DebateTestimony[] = [
       '“不管干湿，场上秤杆翘起来报的是一万斤！晒两天太阳就能凭空晒掉一千多斤？我看你们就是把仓门捂严实了，借口损耗往下压实收库存！”',
     pressRevealsHint:
       '不对，湿谷晒干本就要掉一成多水汽，哪能把晒掉的水分算成瞒产私吞？保管员和老会计签过复秤底单，晒坪日记里也有实记，翻开档案袋找那张单子对质！',
+    shoutText: '请看秤票！',
+    requiresPressFirst: true,
+    pressAmendsStatement: {
+      amendedStatement:
+        '“不管干湿，场上秤杆翘起来报的就是一万斤！晒两天太阳哪能凭空晒掉一千多斤，你们就是借口损耗往下压实收库存！”',
+      highlightPhrase: '不管干湿，场上秤杆翘起来报的就是一万斤',
+    },
+    pressDialogue: [
+      {
+        speaker: 'mo',
+        name: '莫有成',
+        text: '“陆书记，那天抢收阵雨瓢泼，您念的这一万斤，是刚脱粒含水两成四的湿谷毛重，还是晒干扣清麻袋皮重后的入仓净重？”',
+      },
+      {
+        speaker: 'opponent',
+        name: '陆明德',
+        text: '（一拍桌沿，声音骤然拔高）“不管干湿，场上秤杆翘起来报的就是一万斤！晒两天太阳哪能凭空晒掉一千多斤，分明是借口损耗瞒产！”',
+      },
+      {
+        speaker: 'crowd',
+        name: '保管员与财粮会计',
+        text: '（礼堂西侧几位老会计顿时低声惊呼）“呀，湿谷和干谷差着一成多水呢，哪能不管干湿直接算入仓数？”',
+      },
+    ],
+    crowdChatter: {
+      onStart: '一听“凭空少了一千多斤”，礼堂顿时鸦雀无声，所有目光齐刷刷射向保管员黄月珍。',
+      onPress: '陆明德脱口说出“不管干湿”四字，后排几个管仓老把式立刻忍不住直摇头。',
+      onHit: '“两成四折一成四，实打实要掉一千一百多斤水！”懂行的会计们纷纷点头称服。',
+      onMiss: '陆明德冷哼一声把红蓝铅笔重重一放，台下替保管员捏了一把冷汗。',
+    },
     validEvidenceIds: ['ev_c_weigh_slips', 'ev_d_granary_yard'],
     rebuttalDialogue: {
       protagonistLine:
@@ -155,6 +209,66 @@ export const DEBATE_1958_TESTIMONIES: DebateTestimony[] = [
       '“全县都在赶秋征头批进度！晚稻长在田里又跑不了，你们仓库里现在不是还有几万斤早稻压着么？先腾出来顶国家征购任务，等晚稻熟了再补分给社员！”',
     pressRevealsHint:
       '地里还扬着花的晚稻根本没下镰，怎能当今天仓里的现货交公粮？眼下存粮刚够撑到霜降，真抽空了弱户半月内就得断炊——档案袋里有逐户过桥粮单和早晚造分册，赶紧拿给陆书记过目！',
+    shoutText: '实据在此！',
+    pressDialogue: [
+      {
+        speaker: 'mo',
+        name: '莫有成',
+        text: '“陆书记，今天才九月二十二日，晚稻还在田里扬花、寒露风还没过！把未下镰的谷子今天就交出去，到霜降开镰这一个多月，全村两千四百张嘴吃什么？”',
+      },
+      {
+        speaker: 'opponent',
+        name: '陆明德',
+        text: '“仓里不是还存着几万斤早稻么？全县都在抢秋征头批进度，先拿早稻顶上征购，下月晚稻收了再补分给社员，哪里会误事！”',
+      },
+      {
+        speaker: 'crowd',
+        name: '红旗大队代表席',
+        text: '（梁福生捏紧了椅背，低声急语）“抽干过桥粮，碰上寒露风晚稻空秕，半月内后村孤老就得揭不开锅！”',
+      },
+    ],
+    counterAttack: {
+      opponentCounterLine:
+        '“莫有成！国家秋征任务急如星火，各公社都在抢交头批公粮支援城市！你死捂着仓里早稻不肯先调，把本队小算盘摆在国家大局前头，这不是赤裸裸的本位主义吗？”',
+      protagonistPrompt:
+        '陆明德拿“抗征购、本位主义”的大帽子反压下来了——既不能退让抽空社员救命的过桥粮，也不能让人抓住拒交公粮的把柄，得把交公粮与分期核秤的道理一刀切明白！',
+      validFollowupEvidenceIds: ['ev_a_land_ledger', 'ev_e_bridge_ration'],
+      rebuttalChoices: [
+        {
+          id: 'c58_3_soft',
+          label: '“既然县里催得这么急，我们先把过桥粮匀出一半交上去，余下缺口回头动员社员掺红薯撑一撑。”',
+          correct: false,
+          responseLine:
+            '（陆明德立刻顺杆爬）“这就对了嘛！早这么痛快表态，公社也不必跟你磨嘴皮子——来，把那半数调拨单先画押！”',
+        },
+        {
+          id: 'c58_3_win',
+          label: '“早稻折干实数一粒不少照章先交！未下镰的晚稻不能当现货硬调，恳请早晚分期交售、开镰请公社派员联秤，国家拿实粮、社员不断炊！”',
+          correct: true,
+          responseLine:
+            '（陆明德举起的钢笔停在半空，神色微震）“……既认早稻实交，又主动请公社开镰下村联秤，这倒确实不是推脱征购……”',
+        },
+        {
+          id: 'c58_3_hard',
+          label: '“不管县里公社怎么催，红旗大队仓门我锁死了，今年晚稻没晒干前公社一斤也别想调走！”',
+          correct: false,
+          responseLine:
+            '（陆明德拍案而起，面色铁青）“听听！当着全公社干部的面扬言锁仓抗调，这回看谁还能替你红旗大队说清！”',
+        },
+      ],
+      finalKnockoutLine:
+        '“陆书记，红旗村庄稼人绝不欠国家一粒公粮！早稻已过秤的实数，我们今天就能按章起运；可田里扬着花的晚稻还没过寒露风，绝不能拿两千四百口人的过桥救命米先顶空账！写死开镰复秤日程、分两期实交，国家收的是铁打的干谷，社员保的是不断炊的活路！”',
+      opponentBreakdownLine:
+        '（陆明德盯着逐户过桥缺口表沉默数秒，缓缓放下钢笔擦了擦额角）“……未收割的晚稻确实不好当今日现货硬调。既愿立死开镰联秤日程，早晚分期核交，这一条我记进纪要。”',
+      audienceCheer:
+        '大礼堂里几个大队长同时呼出一口长气，压着嗓子连声赞道：“早晚分期、开镰联秤，公粮和人命两头都站得住，这理讲透了！”',
+    },
+    crowdChatter: {
+      onStart: '一听要把田里未熟的晚稻今天就顶征购，台下好几个大队会计脸色齐刷刷变白。',
+      onPress: '“寒露风还没过呢！”会场后排顿时响起一片焦虑的低语。',
+      onHit: '“早晚分期、开镰联秤才合农理！”大队长梁福生紧攥的拳头终于松开。',
+      onMiss: '“本位主义”四字压下来，红旗代表席气氛骤然紧绷。',
+    },
     validEvidenceIds: ['ev_e_bridge_ration', 'ev_a_land_ledger'],
     rebuttalDialogue: {
       protagonistLine:
@@ -190,6 +304,36 @@ export const DEBATE_1958_TESTIMONIES: DebateTestimony[] = [
       '“屋子长宽摆在那儿，从墙根堆到屋梁不就能塞十几二十万斤？晒坪挤一挤、堆厚点晒，一天晒它七八千斤还不是你们一句话的事！”',
     pressRevealsHint:
       '老韦光瞧外墙胡估，粮仓得留通风过道和防潮墙距，哪能从墙根塞到屋梁？湿谷摊厚了两天就捂热发芽！翻找黄月珍和大队长画押的仓梁尺与晒坪日记，拿实尺码堵回去！',
+    shoutText: '请验实尺！',
+    requiresPressFirst: true,
+    pressAmendsStatement: {
+      amendedStatement:
+        '“屋子长宽摆在那儿，从墙根堆到屋梁不就能塞十几二十万斤？晒坪挤一挤堆厚点晒，一天晒它七八千斤还不是你们一句话的事！”',
+      highlightPhrase: '从墙根堆到屋梁不就能塞十几二十万斤',
+    },
+    pressDialogue: [
+      {
+        speaker: 'mo',
+        name: '莫有成',
+        text: '“韦支书，你路过只瞄了泥砖外墙，进仓量过扣除墙距防潮和走道后的净堆区吗？量过一百二十平米晒坪薄摊一晴日最多翻晒多少斤吗？”',
+      },
+      {
+        speaker: 'opponent',
+        name: '韦尚义',
+        text: '（挥着手大声嚷）“屋子长宽摆在那儿，从墙根堆到屋梁不就能塞十几二十万斤？晒坪挤一挤堆厚点晒，一天晒它七八千斤还不是你们一句话的事！”',
+      },
+      {
+        speaker: 'crowd',
+        name: '台下老农代表',
+        text: '（晒坪边长大的老庄稼汉顿时笑出声）“湿谷堆厚了两天就捂热发芽！墙根返潮往房梁顶塞谷，老韦怕不是没守过雨季粮仓！”',
+      },
+    ],
+    crowdChatter: {
+      onStart: '韦尚义阴阳怪气暗指“藏掖余粮”，台下不少与会代表不由得朝红旗席位打量。',
+      onPress: '听见“堆厚点一天晒七八千斤”，懂晒谷的老把式们顿时嗤笑出声。',
+      onHit: '“连容重零点五四吨每方、每平米八公斤薄摊都量到寸，老韦这回踢到铁板了！”',
+      onMiss: '韦尚义得意地翘起二郎腿，冲着前排摊了摊手。',
+    },
     validEvidenceIds: ['ev_d_granary_yard'],
     rebuttalDialogue: {
       protagonistLine:
@@ -225,6 +369,30 @@ export const DEBATE_1958_TESTIMONIES: DebateTestimony[] = [
       '“水利工程一动工不就该全大队普惠增产吗？再说你们河谷试验田长得好，把样板经验往二队、三队高坡一推，全大队自然水涨船高！”',
     pressRevealsHint:
       '塘口有水不等于坡田喝上了水，河谷试验田的产数更套不到旱坡玉米地上；况且今年六月《农业税条例》第八条白纸黑字写着，新修水利不满三年照受益前常年产量评定！快翻出走水记、试验田对比单或社内政策文件汇编！',
+    shoutText: '白纸黑字！',
+    pressDialogue: [
+      {
+        speaker: 'mo',
+        name: '莫有成',
+        text: '“陆书记，您视察时只看了塘口和渠头水声哗哗，可下到二队渠尾看过没？再问一句，今年六月国家新颁的《农业税条例》，对刚修水利不满三年的田是怎么评产的？”',
+      },
+      {
+        speaker: 'opponent',
+        name: '陆明德',
+        text: '“动工修水利不就该全大队普惠增产么？河谷试验田长得好，把经验往二三队高坡一推，哪能还按老常年产量定盘！”',
+      },
+      {
+        speaker: 'crowd',
+        name: '二队队长陆桂兰',
+        text: '（在台下急得直跺脚）“泥渠半道渗掉一半水，渠尾田皮还裂着口子，哪来的普惠增产！”',
+      },
+    ],
+    crowdChatter: {
+      onStart: '陆明德搬出山塘蓄水和试验田，几个平坝大队代表纷纷侧目倾听。',
+      onPress: '莫有成一提今年六月《农业税条例》，台下几位管税管粮的干部顿时互相翻找起小册子。',
+      onHit: '“条例第八条写得明明白白，塘口有水也不等于渠尾喝上水！”二队、三队代表齐声舒气。',
+      onMiss: '“条件论”三字脱口而出，礼堂前排瞬间安静了下来。',
+    },
     validEvidenceIds: ['ev_f_canal_flow', 'ev_b_trial_plot', 'ev_h_policy_docs'],
     rebuttalDialogue: {
       protagonistLine:
@@ -260,6 +428,66 @@ export const DEBATE_1958_TESTIMONIES: DebateTestimony[] = [
       '“集中开伙图的就是省柴省工、步调一致！都统一吃食堂了，全大队总粮平均数看着够吃就行，你还死抱着几户老弱病残的碎账不放，莫非对公社化有抵触？”',
     pressRevealsHint:
       '合灶吃大锅饭变不出多余米粮，全村拉个大平均数，最先饿肚子的就是病号户、多娃弱户和三十位五保老人！九月十日报上的建社决议也明说了要防止强迫命令——快把三户饭簿、过桥粮单或政策文件汇编拿出来据理力争！',
+    shoutText: '且慢！',
+    pressDialogue: [
+      {
+        speaker: 'mo',
+        name: '莫有成',
+        text: '“陆书记，合灶做饭改得了锅灶，改不了两千四百张嘴的胃口！总粮锅里少了米，病号户、多娃弱户和三十位五保老人怎么保底？九月十日中央建社决议又是怎么嘱咐的？”',
+      },
+      {
+        speaker: 'opponent',
+        name: '陆明德',
+        text: '“统一吃食堂看全大队人均总粮够吃就行，你死抱着几户老弱病残的碎账不松手，倒让我怀疑你对公社化有抵触！”',
+      },
+      {
+        speaker: 'crowd',
+        name: '妇女队长莫秀英',
+        text: '（攥紧手中三户饭簿，声音发颤却坚定）“总锅里缺了米，拿人均大数一盖，最先饿肚子的就是娃儿和躺床上的病号！”',
+      },
+    ],
+    counterAttack: {
+      opponentCounterLine:
+        '“莫有成！公社化是大势所趋，大伙儿吃一口锅是为了解放劳力、步调一致！你当着全公社干部的面拿几户病弱碎账挡在指标前头，莫非打心眼里抵触人民公社化、敢负这个政治责任？”',
+      protagonistPrompt:
+        '这是全场最重的一顶大帽子！既绝不能自乱阵脚退缩，更不能拿情绪硬骂公社化落人口实——必须紧扣中央决议与社员饭碗，一锤定音！',
+      validFollowupEvidenceIds: ['ev_h_policy_docs', 'ev_g_three_households'],
+      rebuttalChoices: [
+        {
+          id: 'c58_6_retreat',
+          label: '“陆书记息怒，是我只顾着几户弱户的碎账、忘了大局，户账我这就收回去。”',
+          correct: false,
+          responseLine:
+            '（陆明德脸色一缓，立刻把高指标汇总表推到莫有成面前）“早该如此！拿笔吧，把全大队的跃进盘子签实了！”',
+        },
+        {
+          id: 'c58_6_trap',
+          label: '“公共食堂刚挂牌根本办不成，我看不如今天就在这礼堂里宣布各家各吃各的！”',
+          correct: false,
+          responseLine:
+            '（陆明德猛地起身，厉声喝道）“好啊莫有成！公社刚挂牌七天，你就当众反对建社决议、鼓动散伙，今天这笔账非报县委不可！”',
+        },
+        {
+          id: 'c58_6_win',
+          label: '“正因红旗拥护集体化，才绝不能让社员在大锅边饿肚子！九月十日中央决议明文要求防止强迫命令——仓库变不出空米，把两千四百人稳住了，公社红旗才扛得久！”',
+          correct: true,
+          responseLine:
+            '（陆明德整个人僵在案后，盯着桌上的决议剪报与三户饭簿，额头渗出细密汗珠）“……仓库里，确实变不出空粮……”',
+        },
+      ],
+      finalKnockoutLine:
+        '“陆书记，秤票、仓尺、走水记、三户饭簿连同九月十日中央建社决议，全摊在这张木桌上了！红旗大队从没反对过集体化——可拿虚报的数字去填大锅，明年开春饿着了病号、娃儿和三十位五保老人，既糟蹋了公社名声，你我谁也对不起全村老少！报实数、留活口，才是真正护着红旗！”',
+      opponentBreakdownLine:
+        '（陆明德良久未语，终于缓缓合上那本高指标汇总表，长叹一声）“……莫有成，你最后一句话戳到我脊梁骨上了。完不成县委盘子我挨批，可真饿着了社员，我这个公社党委书记一样交不了差……”',
+      audienceCheer:
+        '大礼堂先是一片屏息般的寂静，随即爆发出低沉而厚重的掌声！梁福生、覃德全、黄阿满与莫秀英相视而笑，连外队几个支书也忍不住用力鼓起掌来。',
+    },
+    crowdChatter: {
+      onStart: '陆明德抬出“大局”和“统一食堂”压场，礼堂里空气骤然凝重得像灌了铅。',
+      onPress: '听见“防止强迫命令”六个字，前排几位公社委员不约而同翻起了报纸。',
+      onHit: '“把人稳住，红旗才能扛得久！”大礼堂骤然响起一片沉甸甸的掌声。',
+      onMiss: '“抵触公社化”的喝声震得梁柱嗡嗡作响，全场鸦雀无声。',
+    },
     validEvidenceIds: ['ev_g_three_households', 'ev_e_bridge_ration', 'ev_h_policy_docs'],
     rebuttalDialogue: {
       protagonistLine:
@@ -363,13 +591,11 @@ export function createDebate1958Session(): DebateSessionState {
     persuasion: 10,
     authority: 100,
     politicalRiskInMeeting: 0,
-    testimonies: DEBATE_1958_TESTIMONIES.map((t) => ({
+    testimonies: structuredClone(DEBATE_1958_TESTIMONIES).map((t) => ({
       ...t,
-      validEvidenceIds: [...t.validEvidenceIds],
-      rebuttalDialogue: { ...t.rebuttalDialogue },
-      wrongEvidencePenalty: { ...t.wrongEvidencePenalty },
       broken: false,
       pressed: false,
+      counterStage: 'none',
     })),
     lastFeedback: {
       type: null,

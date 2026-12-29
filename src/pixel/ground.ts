@@ -1,7 +1,23 @@
 import type { GameState } from '../engine/types';
 import { art } from './isoSprites';
 import { noise, seasons } from './isoPalette';
-import { WORLD_W, WORLD_H, fields, brook, channel, north, south, stream, wheel, type XY } from './isoWorld';
+import {
+  WORLD_W,
+  WORLD_H,
+  fields,
+  brook,
+  stream,
+  channel,
+  north,
+  nearPath,
+  south,
+  basinOutflow, inlet, square, eraFlags, plowing, DRYING_MATS, type Field,
+  lake,
+  ROAD_EDGES,
+  roadPoints,
+  ridges,
+  type XY,
+} from './isoWorld';
 type C = CanvasRenderingContext2D;
 export function line(c: C, points: XY[], color: string | CanvasPattern, width = 1) {
   c.beginPath();
@@ -16,72 +32,217 @@ export function oval(c: C, x: number, y: number, w: number, h: number, fill: str
   c.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
   c.fill();
 }
-export function rock(c: C, x: number, y: number, r: number) {
-  const polygon = (points: XY[], color: string) => {
-    c.fillStyle = color;
-    c.beginPath();
-    for (const [a, b] of points) c.lineTo(Math.round(x + r * a), Math.round(y + r * b));
-    c.closePath();
-    c.fill();
-  };
-  polygon(
-    [
-      [-1, 0.1],
-      [-0.75, -0.48],
-      [0.1, -0.74],
-      [0.82, -0.45],
-      [1, 0.21],
-      [0.25, 0.5],
-      [-0.56, 0.4],
-    ],
-    '#394442',
-  );
-  polygon(
-    [
-      [-0.9, 0.08],
-      [-0.73, -0.47],
-      [0.12, -0.66],
-      [0.78, -0.42],
-      [0.91, 0.16],
-      [0.28, 0.38],
-      [-0.42, 0.31],
-    ],
-    '#777760',
-  );
-  polygon(
-    [
-      [-0.91, 0.06],
-      [-0.73, -0.47],
-      [0.12, -0.66],
-      [0.63, -0.49],
-      [0.18, -0.19],
-      [-0.26, -0.18],
-      [-0.45, 0.25],
-    ],
-    '#aaa682',
-  );
-  polygon(
-    [
-      [-0.71, -0.41],
-      [0.08, -0.69],
-      [0.42, -0.59],
-      [-0.23, -0.43],
-    ],
-    '#dfcda1',
-  );
-}
-export const stones = Array.from({ length: 42 }, (_, i) => {
-  const x = Math.round(noise(i + 400) * WORLD_W);
-  return {
-    x,
-    y: Math.round(i % 2 ? north(x) + 12 + noise(i) * 26 : south(x) - noise(i) * 35),
-    r: 4 + noise(i + 8) * 10,
-  };
-});
+export const stones = [96, 318, 729, 1210, 1495, 2698, 2943, 3460].map((x,i) => ({
+  x, upper:i%2===0,
+})).map(({ x, upper }, i) => ({
+  x,
+  y: Math.round(upper ? north(x) + 12 + noise(i) * 12 : south(x) - 2 - noise(i) * 6),
+  frame: [1, 2, 3, 1, 0, 3, 2][i % 7],
+}));
+export const drySection = (x: number) => x > 680 && (x - 680) % 432 < 126;
 export const dry = (g: GameState) =>
   g.nodes.water_canal.level < 2 &&
   (g.nodes.water_canal.durability < 75 || g.weatherState === 'spring_drought');
+function bund(c:C,path:XY[],width:number,stone=false) {
+  for(let i=1;i<path.length;i++){
+    const [x,y]=path[i-1], dx=path[i][0]-x, dy=path[i][1]-y;
+    const n=Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))/2);
+    for(let j=0;j<n;j++){
+      const a=Math.round(x+dx*j/n), b=Math.round(y+dy*j/n), v=noise(a*31+b);
+      const d=Math.floor(width/2), h=Math.round(v*3);
+      c.fillStyle='#503e29'; c.fillRect(a-d,b-d+2,width,width+2);
+      c.fillStyle=stone?'#555e59':'#735638'; c.fillRect(a-d,b-d,width,width);
+      c.fillStyle=stone?'#969984':v>.45?'#8b983e':'#777f36';
+      c.fillRect(a-d,b-d-h,width-1,width-2+h);
+      c.fillStyle=stone?'#cfcaab':v>.28?'#d7c373':'#605638'; c.fillRect(a-1,b-d-h,3,2);
+      if(stone && i%5===0){ c.fillStyle='#404e48'; c.fillRect(a,b-d-h,1,width+h); }
+      if(!stone && v<.4){ c.fillStyle='#493b31'; c.fillRect(a-2,b+2,4,1); }
+      if(!stone && v>.76) c.fillRect(a+1,b-d-4,1,5);
+    }
+  }
+}
+// Half-open pixel runs. Trace their staircase once for both the bed and moving light.
+export type Surface = { mask: Path2D; runs: [number,number,number][]; horizontal: boolean };
+export function surface(first:number,last:number,edges:(i:number)=>XY,horizontal=false):Surface {
+  const mask = new Path2D(), runs: Surface['runs'] = [];
+  const point = (i:number,v:number) => horizontal ? mask.lineTo(v,i) : mask.lineTo(i,v);
+  for(let i=first;i<=last;i++){
+    const [a,b]=edges(i).map(Math.round);
+    runs.push([i,a,b]);
+    point(i,a); point(i+1,a);
+  }
+  for(let j=runs.length-1;j>=0;j--){
+    const [i,,b]=runs[j];
+    point(i+1,b); point(i,b);
+  }
+  mask.closePath();
+  return {mask,runs,horizontal};
+}
+function buildWaterways(level:number){
+  // Sweep a disk along the winding creek. A fixed horizontal width pinches the bend.
+  const creek=surface(585,brook[brook.length-1][1],y=>{
+    let lo=Infinity,hi=-Infinity;
+    for(let j=Math.max(0,Math.ceil((y-606)/2));j<brook.length && brook[j][1]<=y+21;j++){
+      const [x,v]=brook[j], r=Math.sqrt(441-(v-y)**2);
+      lo=Math.min(lo,x-r); hi=Math.max(hi,x+r);
+    }
+    return [lo,hi];
+  },true);
+  const ditch=(a:number,b:number)=>surface(a,b,x=>{
+    const mid=channel(x,level), r=Math.min(12,4+Math.max(0,inlet[0]-x-12)/6);
+    return [mid-r,mid+r];
+  });
+  const [[x0,y0],[x1]]=basinOutflow;
+  return {
+    river:surface(0,WORLD_W-1,x=>[north(x),south(x)]),
+    lake:surface(230,870,lake), brook:creek,
+    plunge:surface(430,610,x=>{
+      const r=36*Math.sqrt(Math.max(0,1-((x-520)/90)**2));
+      return [585-r,585+r];
+    }),
+    ditch:level>=3?[ditch(520,1250),ditch(1554,inlet[0])]:[ditch(520,inlet[0])],
+    tail:surface(x0,x1,x=>[y0+(x-x0)/2-4,y0+(x-x0)/2+4]),
+  };
+}
+const maps = new Map<number,ReturnType<typeof buildWaterways>>();
+export function waterways(level:number){
+  if(!maps.has(level)) maps.set(level,buildWaterways(level));
+  return maps.get(level)!;
+}
+const paddies=new Map<Field,Surface>();
+export function paddy(f:Field,g:GameState){
+  if(f.id==='team4_forestry'||(f.id==='team3_terrace'&&g.nodes[f.id].level<2)||
+    (g.season!=='spring' && !(g.season==='summer' && g.nodes[f.id].irrigationCoverage>0))) return;
+  if(!paddies.has(f)) paddies.set(f,surface(f.left+2,f.right-2,x=>{
+    const [a,b]=f.edges(x), mid=(a+b)/2;
+    return [Math.min(mid,a+5),Math.max(mid,b-7)];
+  }));
+  return paddies.get(f);
+}
+const deep=['#bdbb82','#83b99a','#51aa9c','#32918c','#207879','#185f68'];
+const shallow=['#b8b17b66','#a5bf9275','#77ac987c','#5e988b80','#47827c80'];
+export function paintBed(c:C,s:Surface,bank=0,low=false,tail=false,colors=deep){
+  const rect=(i:number,v:number,n:number)=>s.horizontal?c.fillRect(v,i,n,1):c.fillRect(i,v,1,n);
+  if(bank) for(const [i,a,b] of s.runs){
+    const joint=i%11===0, k=bank+Math.floor(noise(i)*2);
+    for(const side of [-1,1]){
+      // Leave the tributary mouth open through the north revetment.
+      if(side<0 && !s.horizontal && a>1500 && Math.abs(i-stream(a))<23) continue;
+      const edge=side<0?a-k:b;
+      c.fillStyle='#34453e'; rect(i,edge,k);
+      c.fillStyle=joint?'#52594d':noise(Math.floor(i/11))>.45?'#868875':'#737b70';
+      rect(i,edge+1,k-1);
+      if(!joint){ c.fillStyle='#c4b997'; rect(i,edge+1,1); }
+    }
+  }
+  c.save(); c.clip(s.mask);
+  for(const [i,a,b] of s.runs){
+    const n=b-a;
+    if(n<=0) continue;
+    if(low && (tail || drySection(i))){
+      c.fillStyle='#b69a72'; rect(i,a,n);
+      for(let j=0;j<5;j++){
+        c.fillStyle=j%2?'#8268487d':'#e6c88c94';
+        rect(i,a+Math.floor(noise(i*17+j)*n),1+j%2);
+      }
+      const u=i%23, mid=Math.round((a+b)/2), seed=Math.floor(i/23);
+      const crack=mid+Math.round((noise(seed)-.5)*n*.5+Math.sin(u*.5)*2);
+      c.fillStyle='#745138';
+      if(u<17) rect(i,crack,1);
+      if(u>4 && u<12) rect(i,crack+(u-4)*(seed%2?1:-1),2);
+      const d=(i%41)-16-Math.floor(noise(Math.floor(i/41))*9);
+      if(Math.abs(d)<9){
+        const r=Math.round(Math.sqrt(81-d*d)*.32);
+        c.fillStyle='#667f70'; rect(i,mid-r,r*2);
+        c.fillStyle='#a7c4a1'; rect(i,mid-r,1);
+      }
+      continue;
+    }
+    for(let k=0;k<colors.length;k++){
+      const d=k===0?0:Math.max(1,Math.round(n*.41*(k/(colors.length-1))**1.55+
+        (noise(i+k*731)-.5)*2+Math.sin(i/31+k)*Math.min(3,n*.035)));
+      if(2*d>=n) break;
+      c.fillStyle=colors[k]; rect(i,a+d,n-2*d);
+    }
+    if(bank){
+      c.fillStyle='#223f43aa'; rect(i,a,1+Number(noise(i)>.52)); rect(i,b-1,1);
+    }
+    if(noise(i+31)>.57){
+      c.fillStyle=i%3?'#c5ebc536':'#183f4938'; rect(i,a+Math.floor(noise(i)*n),2);
+    }
+  }
+  c.restore();
+}
+
+function dryingYard(c:C,g:GameState){
+  if(g.season!=='autumn') return;
+  const rain=g.weatherState==='monsoon_rain'||g.weatherState==='typhoon_gust';
+  const img=art.drying_mats_v8;
+  if(rain){
+    c.fillStyle='#364f6152'; c.fill();
+    for(let i=0;i<27;i++){
+      const x=1550+Math.floor(noise(i)*475), y=1160+Math.floor(noise(i+93)*177);
+      for(let j=-3;j<=3;j++){
+        const r=18-4*Math.abs(j)+Math.floor(noise(i+j)*6);
+        c.fillStyle=j===-2?'#c0dadd72':'#627e8b77'; c.fillRect(x-r,y+j*2,r*2,2);
+      }
+    }
+    return; // Covered stacks are sorted with the granary so its facade cannot hide them.
+  }
+  const flags=eraFlags(g);
+  if(flags.mourning || flags.festival) return;
+  DRYING_MATS.forEach(({x,y,w,h},i)=>{
+    if(img){ c.drawImage(img,(i%4)*128,0,128,64,x,y,w,h); return; }
+    for(let j=0;j<h;j++){
+      const r=Math.floor(Math.min(j+1,h-j)*w/h);
+      c.fillStyle='#704523'; c.fillRect(x+w/2-r,y+j,2*r,1);
+      if(r>4){
+        c.fillStyle=j%4?'#e7a445':'#ffe289'; c.fillRect(x+w/2-r+3,y+j,2*r-6,1);
+        c.fillStyle='#fff0ad'; c.fillRect(x+w/2+Math.floor((noise(i*97+j)-.5)*r),y+j,2,1);
+      }
+    }
+  });
+}
+export function coveredMats(c:C){
+  const img=art.drying_mats_v8;
+  for(const [i,x] of [1654,1720,1830,1896].entries()){
+    const y=1113;
+    if(img){ c.drawImage(img,i*128,64,128,64,x-32,y-30,64,32); continue; }
+    for(let j=0;j<20;j++){
+      const r=Math.min(27,9+j*2);
+      c.fillStyle=j<3?'#a6a179':j<14?'#697459':'#424e45';
+      c.fillRect(x-r,y-20+j,r*2,1);
+      c.fillStyle='#453927'; c.fillRect(x-Math.floor(r*.6),y-20+j,2,1);
+    }
+    for(const dx of [-26,19]){
+      c.fillStyle='#4b4940'; c.fillRect(x+dx,y-4,8,5);
+      c.fillStyle='#99947f'; c.fillRect(x+dx+1,y-5,6,3);
+    }
+  }
+}
+function plazaEdges(c:C, tracks:{points:XY[];width:number}[]) {
+  // Follow the outward normal so the broken stones taper into the grass.
+  for (let i=1;i<square.length;i++) {
+    const [ax,ay]=square[i-1], dx=square[i][0]-ax, dy=square[i][1]-ay;
+    const len=Math.hypot(dx,dy);
+    for (let d=0;d<len;d+=3) {
+      const seed=i*1601+d, corner=Math.min(d,len-d)<36;
+      if (noise(seed)>(corner?.84:.45)) continue;
+      const r=5+noise(seed+31)**2*(corner?24:14);
+      const x=Math.round(ax+(dx*d+dy*r)/len), y=Math.round(ay+(dy*d-dx*r)/len);
+      if (tracks.some(t=>nearPath(x,y,t.points,t.width/2+5))) continue;
+      const w=3+Math.floor(noise(seed+2)*9), h=Math.ceil(w/3);
+      c.fillStyle=seed%2?'#61633865':'#9c803655';
+      c.fillRect(x-w,y-1,w*2,h+3);
+      if (noise(seed+64)<.4) continue;
+      c.fillStyle='#434f47ac'; c.fillRect(x,y+1,w,h);
+      c.fillStyle=seed%3?'#858a74':'#9b9b82'; c.fillRect(x,y,w-1,h);
+      c.fillStyle='#cbc7a7'; c.fillRect(x+1,y-1,Math.max(1,w-3),1);
+    }
+  }
+}
 export function ground(g: GameState) {
+  const mud = plowing(g);
   const canvas = document.createElement('canvas');
   canvas.width = WORLD_W;
   canvas.height = WORLD_H;
@@ -97,6 +258,21 @@ export function ground(g: GameState) {
     pave = tile('flagstone');
   c.fillStyle = grass;
   c.fillRect(0, 0, WORLD_W, WORLD_H);
+  if (g.season==='winter') {
+    c.fillStyle='#b49b6866';
+    c.fillRect(0,0,WORLD_W,WORLD_H);
+    for (let i=0;i<1450;i++) {
+      const x=noise(i+232)*WORLD_W,y=noise(i+811)*WORLD_H;
+      const frost=noise(i+89)>.62, radius=12+noise(i+76)*55;
+      oval(c,x,y,radius,radius*.36,frost?'#e6ecdb26':'#99703c21');
+      c.fillStyle=frost?'#f2f4d879':'#e2bf7059';
+      for (let j=0;j<11;j++) {
+        const dx=(noise(i*17+j)-.5)*radius*1.6;
+        const dy=(noise(i*19+j)-.5)*radius*.5;
+        c.fillRect(Math.round(x+dx),Math.round(y+dy),2+j%4,1);
+      }
+    }
+  }
   for (let i = 0; i < 580; i++)
     oval(
       c,
@@ -113,190 +289,47 @@ export function ground(g: GameState) {
     c.fillRect(x, y, 3, 2);
     c.fillRect(x + 3, y - 2, 1, 2);
   }
-  const road = (p: XY[], w: number) => {
-    // Round cart-track bends, retaining the original entrance and exit.
-    const smooth: XY[] = [p[0]];
-    for (let i = 1; i < p.length - 1; i++) {
-      const [x, y] = p[i],
-        [a, b] = p[i - 1],
-        [d, e] = p[i + 1];
-      for (let j = 0; j <= 10; j++) {
-        const u = j / 10;
-        smooth.push([
-          Math.round(x + 0.28 * ((a - x) * (1 - u) ** 2 + (d - x) * u * u)),
-          Math.round(y + 0.28 * ((b - y) * (1 - u) ** 2 + (e - y) * u * u)),
-        ]);
-      }
-    }
-    smooth.push(p[p.length - 1]);
-    p = smooth;
-    line(c, p, '#616133', w + 6);
-    line(c, p, '#c6ac68', w + 3);
-    line(c, p, dirt, w);
-  };
-  road(
-    [
-      [651, 930],
-      [820, 908],
-      [996, 936],
-      [1090, 980],
-      [1420, 1080],
-      [1710, 1140],
-      [1980, 1248],
-      [2230, 1220],
-      [2510, 1208],
-      [2880, 1235],
-    ],
-    34,
-  );
-  road(
-    [
-      [656, 976],
-      [709, 1083],
-      [815, 1156],
-      [1053, 1208],
-      [1140, 1174],
-    ],
-    18,
-  );
-  road(
-    [
-      [713, 824],
-      [854, 847],
-      [974, 905],
-      [1133, 831],
-      [1342, 935],
-    ],
-    24,
-  );
-  road(
-    [
-      [1582, 965],
-      [1746, 884],
-      [1915, 924],
-      [2015, 1004],
-      [2110, 1070],
-      [2202, 1188],
-    ],
-    25,
-  );
-  road(
-    [
-      [644, 510],
-      [778, 539],
-      [916, 554],
-      [1035, 562],
-      [1263, 502],
-      [1480, 534],
-      [1622, 570],
-      [1728, 635],
-      [1830, 719],
-    ],
-    20,
-  );
-  road(
-    [
-      [1550, 1090],
-      [1615, 1210],
-      [1592, 1321],
-    ],
-    46,
-  );
-  road(
-    [
-      [1428, 1387],
-      [1355, 1452],
-      [1410, 1570],
-      [1380, 1760],
-    ],
-    48,
-  );
-  road(
-    [
-      [511, 560],
-      [543, 563],
-      [655, 608],
-      [667, 820],
-      [656, 987],
-      [672, 1175],
-    ],
-    22,
-  );
-  road(
-    [
-      [2235, 1230],
-      [2280, 1115],
-      [2275, 925],
-      [2160, 852],
-      [1960, 845],
-      [1830, 719],
-    ],
-    22,
-  );
-  road(
-    [
-      [2835, 1200],
-      [2840, 815],
-      [2780, 655],
-      [2820, 410],
-    ],
-    19,
-  );
+  // Overlapping feathered contours share the underlying grass texture.
+  c.save();
+  c.translate(385, 1080);
+  c.transform(1, 0.15, 0, 1.26, 0, 0);
+  for (const [cy, color] of [[-126, '#f8cd6370'], [129, '#214b4380']] as const) {
+    const shade = c.createRadialGradient(0, cy, 34, 0, cy, 335);
+    shade.addColorStop(0, color);
+    shade.addColorStop(1, color.slice(0, 7) + '00');
+    c.fillStyle = shade;
+    c.fillRect(-336, cy - 336, 672, 672);
+  }
+  c.restore();
+  const tracks = ROAD_EDGES.filter((e) => e.from !== 'NE').map((e) => ({
+    points: roadPoints(e),
+    width: e.width,
+  }));
+  for (const [extra, color] of [
+    [15, '#58633240'],
+    [9, '#b3a95c66'],
+    [4, '#d3b16c99'],
+    [0, dirt],
+  ] as const)
+    for (const track of tracks) line(c, track.points, color, track.width + extra);
   // Low grass shoulders tie the hillside benches together.
   for (const f of fields) {
-    if (f.id !== 'team3_terrace' && f.id !== 'team2_slope') continue;
+    if (f.id !== 'team3_terrace') continue;
     const path: XY[] = [];
     for (let x = f.left; x <= f.right; x += 4) path.push([x, f.edges(x)[1] + 12]);
     line(c, path, '#324b3833', 43);
     line(c, path, '#33452f40', 24);
   }
-  const square: XY[] = [
-    [1214, 1030],
-    [1425, 914],
-    [1695, 1033],
-    [1690, 1100],
-    [1455, 1221],
-    [1228, 1113],
-    [1214, 1030],
-  ];
+  const meadowLight = c.createRadialGradient(2210,1588,20,2210,1588,204);
+  meadowLight.addColorStop(0,'#e8df6655');
+  meadowLight.addColorStop(1,'#e8df6600');
+  c.fillStyle=meadowLight;
+  c.fillRect(2010,1548,390,94);
   line(c, square, wall, 15);
   c.fillStyle = pave;
   c.fill();
-  if (g.season === 'autumn')
-    for (let i = 0; i < 5; i++) {
-      const x = 1304 + i * 54,
-        y = 1070 + i * 25;
-      c.save();
-      c.beginPath();
-      c.moveTo(x - 19, y - 8);
-      c.lineTo(x + 50, y - 43);
-      c.lineTo(x + 79, y - 28);
-      c.lineTo(x + 9, y + 7);
-      c.closePath();
-      c.strokeStyle = '#673e20';
-      c.lineWidth = 4;
-      c.stroke();
-      c.fillStyle = '#ca8836';
-      c.fill();
-      c.clip();
-      for (let h = -42; h < 10; h += 3)
-        line(
-          c,
-          [
-            [x - 18, y + h],
-            [x + 84, y + h - 51],
-          ],
-          '#f8d472',
-          2,
-        );
-      c.restore();
-      for (let j = 0; j < 95; j++) {
-        const u = noise(i * 95 + j) * 58,
-          v = noise(j + 35) * 18 - 12;
-        c.fillStyle = j % 2 ? '#ffe381' : '#bd7937';
-        c.fillRect(Math.round(x + u + v), Math.round(y - u * 0.5 + v), 2, 1);
-      }
-    }
+  dryingYard(c,g);
+  plazaEdges(c,tracks);
   for (const f of fields) {
     const high = f.id === 'team3_terrace',
       slope = f.id === 'team2_slope',
@@ -304,210 +337,93 @@ export function ground(g: GameState) {
       cane = f.id === 'team4_forestry';
     const top: XY[] = [],
       bottom: XY[] = [];
-    for (let x = f.left; x <= f.right; x += 2) {
+    for (let x = f.left; ; x = Math.min(f.right, x + 2)) {
       const [a, b] = f.edges(x);
       top.push([x, a]);
       bottom.push([x, b]);
+      if (x === f.right) break;
     }
-    const wallH = high ? 20 : slope ? 11 : 6;
-    // Cast shadow beneath each terraced embankment to emphasize vertical elevation drop
+    const maxWallH = high ? 20 : slope ? 13 : 6;
+    const taper = (x: number) => {
+      const u = (x - f.left) / (f.right - f.left);
+      return Math.pow(Math.sin(Math.PI * Math.max(0, Math.min(1, u))), 0.6);
+    };
+    const apron = (depth: number, color: string | CanvasPattern) => {
+      c.beginPath();
+      for (const [x,y] of bottom) c.lineTo(x,y);
+      for (let j=bottom.length-1; j>=0; j--) {
+        const [x,y] = bottom[j];
+        c.lineTo(x,y+Math.round(depth*taper(x)));
+      }
+      c.closePath();
+      c.fillStyle = color;
+      c.fill();
+    };
+    for (const extra of [9,6,3]) apron(maxWallH+extra, '#203b3027');
+    apron(maxWallH, slope ? grass : high && !eroded ? wall : dirt);
     c.save();
-    c.beginPath();
-    for (const [x, y] of bottom) c.lineTo(x, y + wallH - 1);
-    for (let i = bottom.length - 1; i >= 0; i--) c.lineTo(bottom[i][0], bottom[i][1] + wallH + (high ? 7 : 4));
-    c.closePath();
-    c.fillStyle = high ? '#2231278c' : '#26342766';
-    c.fill();
-    // Explicit vertical retaining-wall skirt directly below the field curve
-    c.beginPath();
-    for (const [x, y] of bottom) c.lineTo(x, y - 1);
-    for (let i = bottom.length - 1; i >= 0; i--) c.lineTo(bottom[i][0], bottom[i][1] + wallH);
-    c.closePath();
-    c.fillStyle = high && !eroded ? wall : dirt;
-    c.fill();
     c.clip();
-    c.fillStyle = high && !eroded ? '#2e384438' : '#5c3c227a';
-    c.fillRect(f.left, 0, f.right - f.left, WORLD_H);
-    // Crisp pixel stone/earth block courses along the vertical face
-    for (let x = f.left + 4; x < f.right - 4; x += high ? 11 : 15) {
-      const [, b] = f.edges(x);
-      c.fillStyle = high && !eroded ? '#d6d4be55' : '#9c734452';
-      c.fillRect(x, b + 2, high ? 8 : 10, 2);
-      c.fillStyle = '#2d261d72';
-      c.fillRect(x, b + Math.floor(wallH * 0.52), high ? 9 : 11, 2);
+    apron(maxWallH, slope ? '#374a26a6' : high && !eroded ? '#2e384438' : '#5c3c227a');
+    if (slope) {
+      apron(9, '#788039ab');
+      apron(5, '#98ab49');
+      for (const [x,y] of bottom) {
+        c.fillStyle = noise(x) > .4 ? '#435b2caa' : '#c5c863aa';
+        c.fillRect(x,y+2,2,Math.round(2+noise(x+y)*8));
+      }
+    } else if(high && !eroded){
+      for(const [x,b] of bottom) for(let j=0;j<3;j++){
+        const y=b+7*j, u=(x+7*j)%15;
+        c.fillStyle=u===0?'#414e46':noise(Math.floor((x+7*j)/15)+j)>.5?'#798278':'#888b79';
+        c.fillRect(x,y,2,6);
+        c.fillStyle=u<2?'#45524a':'#bcb89a'; c.fillRect(x,y,2,1);
+        c.fillStyle='#34463f'; c.fillRect(x,y+6,2,1);
+      }
+    } else {
+      for (let x=f.left+4; x<f.right; x+=high ? 11 : 15) {
+        const b = f.edges(x)[1];
+        c.fillStyle = high && !eroded ? '#d6d4be55' : '#9c734452';
+        c.fillRect(x,b+2,8,2);
+        c.fillStyle = '#2d261d72';
+        c.fillRect(x,b+Math.round(maxWallH*taper(x)*.52),9,2);
+      }
     }
     c.restore();
-    line(
-      c,
-      bottom.map(([x, y]) => [x, y + wallH]),
-      '#313027b5',
-      2,
-    );
     const loop = [...top, ...bottom.reverse(), top[0]];
-    line(c, loop, '#48432c', 8);
-    line(c, loop, eroded ? '#c39a56' : high ? '#c5cc7a' : '#b9c06b', 5);
+    c.beginPath();
+    for(const [x,y] of loop) c.lineTo(x,y);
     c.fillStyle = dirt;
     c.fill();
     c.save();
     c.clip();
-    c.fillStyle = eroded ? '#a3442366' : cane ? '#4e68297d' : pal.mud + 'c9';
+    c.fillStyle = mud.has(f) ? '#826846ae' : eroded ? '#a3442366' : cane ? '#4e68297d' : pal.mud + 'c9';
     c.fillRect(f.left, 0, f.right - f.left, WORLD_H);
+    if (slope) {
+      line(c, top, '#334a3538', 18);
+      line(c, top, '#334a3538', 8);
+    }
     for (let i = 0; i < (f.right - f.left) * 1.8; i++) {
       const x = Math.floor(f.left + noise(i + f.left) * (f.right - f.left)),
         [a, b] = f.edges(x),
         y = Math.round(a + noise(i + 41) * (b - a));
       c.fillStyle = i % 3 ? '#57342636' : '#fff5b759';
       c.fillRect(x, y, 3 + Math.floor(noise(i + 1) * 11), 1);
-      if (eroded && i % 71 === 0) rock(c, x, y, 3 + noise(i) * 7);
     }
-    if (g.disposalAct5.landSplitSigned && !cane)
-      for (let x = f.left + 24; x < f.right; x += 44 + Math.floor(noise(x) * 29)) {
-        const [a, b] = f.edges(x),
-          p: XY[] = [
-            [x - 19, a - 25],
-            [x + 4, a + 10],
-            [x - 3, (a + b) / 2],
-            [x + 18, b + 18],
-          ];
-        line(c, p, '#6a462d', 9);
-        line(c, p, '#d4a459', 6);
-      }
+    const film=paddy(f,g);
+    if(film) paintBed(c,film,0,false,false,shallow);
+    const { paths, large } = ridges(f, g.disposalAct5.landSplitSigned);
+    paths.forEach((p,i)=>bund(c,p,i<large?10:5));
     c.restore();
+    bund(c,loop,6,high && !eroded);
   }
-  const level = g.nodes.water_canal.level;
-  const ditch: XY[] = Array.from({ length: 259 }, (_, i) => [560 + i * 5, channel(560 + i * 5, level)]);
-  ditch.unshift([429, 541], [503, 543]);
-  for (const part of level === 3
-    ? [ditch.filter(([x]) => x <= 1250), ditch.filter(([x]) => x >= 1550)]
-    : [ditch]) {
-    line(c, part, '#454933', 38);
-    line(c, part, level > 1 ? wall : dirt, 34);
-    line(c, part, '#344f43', 20);
-    line(c, part, level > 1 ? '#42afa6' : '#789479', 15);
-  }
-  if (dry(g))
-    for (let i = 30; i < 245; i += 61) {
-      line(c, ditch.slice(i, i + 24), dirt, 17);
-      for (const [x, y] of ditch.slice(i, i + 23).filter((_, j) => j % 4 === 0))
-        line(
-          c,
-          [
-            [x - 4, y - 6],
-            [x, y],
-            [x - 3, y + 6],
-          ],
-          '#735032',
-          2,
-        );
-    }
-  line(c, brook, wall, 50);
-  line(c, brook, '#aac6a0', 37);
-  line(c, brook, '#378e87', 30);
-  // Pixel-stepped karst cliff masonry flanking the reservoir spillway waterfall
-  for (let i = 0; i < 120; i++) {
-    const y = Math.round(418 + noise(i + 55) * 112),
-      x = Math.round(445 + (noise(i) - 0.5) * (174 + (y - 418) * 0.48)),
-      rw = 14 + Math.floor(noise(i + 2) * 26),
-      rh = 10 + Math.floor(noise(i + 6) * 16);
-    c.save();
-    c.beginPath();
-    c.rect(x - Math.floor(rw / 2), y - Math.floor(rh / 2), rw, rh);
-    c.fillStyle = '#333b38';
-    c.fill();
-    c.beginPath();
-    c.rect(x - Math.floor(rw / 2) + 2, y - Math.floor(rh / 2) + 2, rw - 4, rh - 4);
-    c.fillStyle = wall;
-    c.fill();
-    c.fillStyle = i % 3 === 0 ? '#5c7a446e' : '#c8be964a';
-    c.fillRect(x - Math.floor(rw / 2) + 2, y - Math.floor(rh / 2) + 2, rw - 4, 3);
-    c.restore();
-  }
-  for (let i = 0; i < 32; i++) {
-    const y = 556 + i * 4.5;
-    rock(c, stream(y) + (i % 2 ? 1 : -1) * 27, y, 6 + noise(i + 17) * 9);
-  }
-  // Pixel-stepped stone-rimmed waterfall plunge pool
-  for (let py = -24; py <= 24; py += 2) {
-    const span = Math.round(74 * Math.sqrt(Math.max(0, 1 - (py / 24) ** 2)) + (noise(py + 90) - 0.5) * 8);
-    c.fillStyle = '#394c48';
-    c.fillRect(430 - span - 4, 538 + py, (span + 4) * 2, 2);
-    c.fillStyle = '#89c4b4';
-    c.fillRect(430 - span, 538 + py, span * 2, 2);
-    if (span > 12) {
-      c.fillStyle = Math.abs(py) < 12 ? '#2b8a87' : '#3ea098';
-      c.fillRect(430 - span + 8, 538 + py, (span - 8) * 2, 2);
-    }
-  }
-  for (let i = 0; i < 240; i++) {
-    const x = Math.round(noise(i) * 110 - 55),
-      y = Math.round((noise(i + 82) - 0.5) * 26);
-    c.fillStyle = i % 3 ? '#e3ffe77d' : '#12586388';
-    c.fillRect(430 + x, 538 + y, 2 + Math.floor(noise(i + 85) * 8), 2);
-  }
+  const map = waterways(g.nodes.water_canal.level);
+  paintBed(c,map.lake);
+  paintBed(c,map.brook,5);
+  for (const reach of map.ditch) paintBed(c,reach,5,dry(g));
+  paintBed(c,map.tail,3,dry(g),true);
+  paintBed(c,map.plunge);
   c.fillStyle = pal.tint;
   c.fillRect(0, 0, WORLD_W, WORLD_H);
-  const bank: XY[] = Array.from({ length: 721 }, (_, i) => [4 * i, south(i * 4) + 12]);
-  if (g.nodes.team1_valley.level >= 2) {
-    for (const part of [bank.slice(0, 336), bank.slice(357)]) {
-      line(c, part, wall, 21);
-      line(c, part, grass, 10);
-    }
-  }
-  const colors = ['#dfca90', '#b6c995', '#83c4a4', '#54b7a7', '#37a49b', '#29928c', '#21817e', '#1c7174'];
-  for (let x = 0; x < WORLD_W; x++) {
-    const a = north(x),
-      b = south(x);
-    c.fillStyle = wall;
-    c.fillRect(x, Math.round(a) - 5, 1, Math.round(b - a) + 10);
-    for (let i = 0; i < colors.length; i++) {
-      const k = i * i * 0.97 + Math.sin(x / 27 + i * 0.35) * i * 0.65 + noise(x + i) * 3;
-      c.fillStyle = colors[i];
-      c.fillRect(x, Math.round(a + k), 1, Math.round(b - a - 2 * k));
-    }
-    for (let j = 0; j < 4; j++) {
-      const y = Math.round(j < 2 ? a + noise(x * 10 + j) * 10 : b - noise(x * 10 + j) * 10);
-      c.fillStyle = j % 2 ? '#68584266' : '#ffefbd99';
-      c.fillRect(x, y, 2, 2);
-    }
-  }
-  for (let i = 0; i < 13500; i++) {
-    const x = Math.floor(noise(i) * WORLD_W),
-      y = Math.floor(north(x) + noise(i + 70) * (south(x) - north(x)));
-    c.fillStyle = i % 3 ? '#cefff324' : '#104c6226';
-    c.fillRect(x, y, Math.ceil(noise(i + 43) * 17), 1);
-  }
-  for (const { x, y, r } of stones) rock(c, x, y, r);
-  const wy = wheel.y - 40;
-  // Riverbank stone weir backing the waterwheel
-  line(
-    c,
-    [
-      [1840, wy - 19],
-      [1962, wy - 2],
-    ],
-    wall,
-    36,
-  );
-  // Stone-rimmed irrigation catch-basin directly beneath the bamboo flume spout (x=2018, y=wheel.y-46)
-  const bx = wheel.x + 116,
-    by = wheel.y - 46;
-  c.fillStyle = '#3b3e36';
-  c.fillRect(bx - 16, by - 12, 34, 24);
-  c.fillStyle = wall;
-  c.fillRect(bx - 14, by - 10, 30, 20);
-  c.fillStyle = '#2d8a86';
-  c.fillRect(bx - 9, by - 5, 20, 10);
-  c.fillStyle = '#7bd3ca';
-  c.fillRect(bx - 7, by - 3, 16, 4);
-  // Compact stone-lined drainage channel curving neatly along the north riverbank edge (zero floating tail in mid-grass)
-  const drain: XY[] = [
-    [bx + 14, by],
-    [bx + 44, Math.round(north(bx + 44)) - 10],
-    [bx + 88, Math.round(north(bx + 88)) - 8],
-    [bx + 124, Math.round(north(bx + 124)) + 4],
-  ];
-  line(c, drain, '#434638', 16);
-  line(c, drain, wall, 12);
-  line(c, drain, '#3d9c96', 6);
+  paintBed(c,map.river,g.nodes.team1_valley.level >= 2 ? 9 : 5);
   return canvas;
 }

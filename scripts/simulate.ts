@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import * as E from '../src/engine'
-import { MVP_EVENTS, MVP_SOLAR_TERMS, CAMPAIGN_EVENTS, INITIAL_EVIDENCE_CARDS, createDebate1958Session, getSolarTerm } from '../src/data'
+import { MVP_EVENTS, MVP_SOLAR_TERMS, CAMPAIGN_EVENTS, V7_POLITICAL_EVENTS, V7_FESTIVAL_EVENTS, V7_DAILY_EVENTS,
+  V10_DAILY_AND_ERA_EVENTS, V10_CULTURAL_REV_EVENTS, RED_HEADER_DOCS, INITIAL_EVIDENCE_CARDS, createDebate1958Session, getSolarTerm } from '../src/data'
 import type { GameState, MapNodeId } from '../src/engine'
 
 function finite(x:unknown,path='game') {
@@ -22,6 +23,7 @@ function verify(s:GameState) {
 }
 function opening():GameState {
   const s=E.createInitialGameState(),a=s.accounts,g=s.granary
+  assert.equal(s.timeOfDay,'day')
   assert.deepEqual([s.year,s.solarTermIndex,getSolarTerm(s.solarTermIndex).name],[1957,2,'白露'])
   assert.deepEqual([a.cashYuan,a.publicAccumulationYuan,a.publicWelfareYuan,a.productionFeeFundYuan,a.pendingDistributionCashYuan],[2600,800,300,1500,0])
   assert.deepEqual([g.edibleGrainJin,g.collectiveReserveJin,g.seedGrainJin,g.fodderGrainJin],[210000,0,20000,8000])
@@ -90,6 +92,7 @@ function boundaries(){
   const noFood=structuredClone(forced)
   noFood.solarTermIndex=11
   noFood.season='winter'
+  noFood.triggeredEventIds.push(...V7_FESTIVAL_EVENTS.map(e=>e.id),...V7_DAILY_EVENTS.map(e=>e.id),...V7_POLITICAL_EVENTS.map(e=>e.id))
   noFood.granary.edibleGrainJin=noFood.granary.resaleQuotaAvailableJin=0
   noFood.accounts.inventoryValueYuan=noFood.accounts.incomeDistributionYuan=0
   noFood.population.cohorts[2].grainOnHandJin=0
@@ -136,9 +139,12 @@ function boundaries(){
 
 boundaries()
 for(const term of MVP_SOLAR_TERMS)assert.deepEqual(getSolarTerm(term.index),term)
-assert(INITIAL_EVIDENCE_CARDS.length>=18)
-for(const event of [...MVP_EVENTS,...CAMPAIGN_EVENTS]){
-  for(const choice of event.choices)assert(!/史实注|木桶效应|时代锁|代价：|收获：|证据卡|MVP|系统机制|空槽|空坪|预留地|防微操/.test(choice.label+choice.hint))
+assert(INITIAL_EVIDENCE_CARDS.length>=21)
+assert.equal(RED_HEADER_DOCS.length,26)
+const ALL_EVENTS=[...MVP_EVENTS,...CAMPAIGN_EVENTS,...V7_POLITICAL_EVENTS,...V7_FESTIVAL_EVENTS,...V7_DAILY_EVENTS,...V10_DAILY_AND_ERA_EVENTS,...V10_CULTURAL_REV_EVENTS]
+assert.equal(new Set(ALL_EVENTS.map(e=>e.triggerSolarTermIndex)).size,ALL_EVENTS.length,'Duplicate event triggerSolarTermIndex!')
+for(const event of ALL_EVENTS){
+  for(const choice of event.choices)assert(!/史实注|木桶效应|时代锁|代价：|收获：|证据卡|MVP|系统机制|空槽|空坪|预留地|防微操/.test(choice.label+choice.hint),event.id)
 }
 for(let year=1957;year<=1983;year++){
   for(const season of ['spring','summer','autumn','winter'] as const){
@@ -153,12 +159,13 @@ for(let year=1957;year<=1983;year++){
 }
 function campaign(strategy:0|1|2){
   const ambitious=strategy===0,reckless=strategy===2
-  const projects:MapNodeId[]=ambitious?
+  const projects:(MapNodeId|null)[]=ambitious?
     ['slot_education','water_reservoir','team3_terrace','water_canal','slot_industry','slot_medical','hq_granary',
-     'team2_slope','team1_valley','slot_industry','water_reservoir','slot_education','slot_medical','team3_terrace',
-     'team4_forestry','team2_slope','slot_industry','water_reservoir','water_canal','slot_education']:
+     'team2_slope',null,'team1_valley','slot_militia','slot_industry','water_reservoir','slot_education','slot_medical','team3_terrace',
+     'team4_forestry',null,null,'team2_slope','slot_militia','slot_industry','water_reservoir','water_canal','slot_education',
+     null,null,null,null,null,null]:
     reckless?['slot_industry']:['hq_granary','water_reservoir','water_canal','team3_terrace','slot_medical','slot_education',
-    'team2_slope','team1_valley','team4_forestry','water_reservoir','slot_medical','slot_education','team3_terrace','slot_industry']
+    'team2_slope','team1_valley',null,'team4_forestry','slot_militia','water_reservoir','slot_medical','slot_education','team3_terrace','slot_industry']
   let s=opening(),steps=0,operations=0,debates=0,seasons=0,gaps=0
   const chapters=new Set<number>(),built:string[]=[]
   const apply=(next:GameState)=>{
@@ -168,9 +175,16 @@ function campaign(strategy:0|1|2){
     verify(s)
     assert(s.evidenceBag.every(c=>!c.unlocked||c.earliestValidYear<=s.year))
     assert.equal(s.accounts.inventoryValueYuan>=s.materialBookValue,true)
-    assert(operations<600)
+    assert(operations<950)
   }
+  const climates=new Set<string>()
+  const festivals=new Set<string>()
   while(s.phase!=='final_archive'){
+    if(s.political?.climate)climates.add(s.political.climate)
+    if(s.phase!=='event_modal'&&s.phase!=='festival_scene'){
+      assert.equal(s.activeFestival,null)
+      assert.equal(s.timeOfDay,'day')
+    }
     switch(s.phase){
       case 'assembly':{
         chapters.add(s.campaignChapterIndex)
@@ -205,17 +219,17 @@ function campaign(strategy:0|1|2){
         }
         if(s.year===1965)apply(E.executeFourCleanupsAudit(s,!reckless))
         if(s.act===3||s.act===4)if(!reckless)apply(E.holdZhugeliangMeeting(s))
-        if(s.year===1968&&reckless)apply(E.advanceYouthAction(s,'direct_promote'))
+        if(s.year===1968&&s.season==='winter'&&reckless)apply(E.advanceYouthAction(s,'direct_promote'))
         if(s.year===1969&&!reckless)apply(E.advanceYouthAction(s,'assign_posts'))
-        if(s.year===1971&&!reckless)apply(E.adoptDwarfCultivarAndBaseFert(s))
-        if(s.year===1971&&ambitious){
+        if(s.year===1971&&s.season==='spring'&&!reckless)apply(E.adoptDwarfCultivarAndBaseFert(s))
+        if(s.year===1971&&s.season==='spring'&&ambitious){
           const capacity=E.fieldWork(s,s.currentPlan,false).availableFarmUnits
           apply(E.purchaseSupplyItem(s,'hand_tractor'))
           assert(E.fieldWork(s,s.currentPlan,false).availableFarmUnits>capacity)
           assert.equal(E.purchaseSupplyItem(s,'hand_tractor'),s)
           apply(E.purchaseSupplyItem(s,'sup_bulk_fertilizer_cement'))
         }
-        if(s.year===1976&&ambitious)apply(E.purchaseSupplyItem(s,'sup_hand_tractor'))
+        if(s.year===1976&&s.season==='autumn'&&ambitious)apply(E.purchaseSupplyItem(s,'sup_hand_tractor'))
         const plan=E.getDefaultSeasonalPlan(s)
         if(s.act>=2)plan.laborSystem=strategy===1?'dazhai':reckless?'fixed_eval':'quota'
         plan.activeProjectNodeId=projects[seasons-1]??null
@@ -243,10 +257,63 @@ function campaign(strategy:0|1|2){
         break
       }
       case 'event_modal':{
-        const choices=s.activeEvent!.choices
+        const event=s.activeEvent!,choices=event.choices
+        const time=E.resolveEventTimeOfDay(event)
+        assert.equal(s.timeOfDay,time)
+        if(event.category==='festival'){
+          assert.equal(s.activeFestival?.eventId,event.id)
+          assert.equal(s.activeFestival?.activeUntilSolarTermIndex,s.solarTermIndex)
+          assert.equal(s.activeFestival?.venue,event.festivalVenue)
+          assert.equal(time,'night')
+          for(const option of choices){
+            const scene=E.resolveEventChoice(s,option.id)
+            assert.equal(scene.phase,'festival_scene')
+            assert.equal(scene.solarTermIndex,s.solarTermIndex)
+            assert.equal(scene.activeFestival?.title,option.effect.triggerFestival?.title)
+            assert.equal(scene.activeFestival?.herderRelievedByCadre,Boolean(option.effect.triggerFestival?.herderRelievedByCadre))
+          }
+        }else assert.equal(s.activeFestival,null)
         const choice=reckless&&s.year>=1959?choices.at(-1)!:choices[0]
         apply(E.resolveEventChoice(s,choice.id))
+        assert.equal(s.lastEventFeedback?.timeOfDay,time)
         assert.equal(s.lastEventFeedback?.outcomeText,choice.outcomeText)
+        break
+      }
+      case 'festival_scene':{
+        const festival=s.activeFestival
+        assert(festival?.eventId)
+        assert.equal(s.activeEvent,null)
+        assert.equal(s.speed,0)
+        assert.equal(E.tickRealtime(s,600),s)
+        assert.equal(festival.activeUntilSolarTermIndex,s.solarTermIndex)
+        assert.equal(festival.eventId,s.lastEventFeedback?.eventId)
+        assert(s.timeOfDay==='night'||s.timeOfDay==='dusk')
+        assert.equal(festival.timeOfDay,s.timeOfDay)
+        const river=festival.eventId==='v7_fest_1958_august_first'
+        assert.equal(festival.venue,river?'riverbank':'square')
+        if(river)assert.equal(s.timeOfDay,'night')
+        assert.equal(festival.famineQuiet,festival.eventId==='v7_fest_1961_famine_spring_festival')
+        assert(!festivals.has(festival.eventId))
+        festivals.add(festival.eventId)
+        const saved=E.restoreCampaignSave(JSON.parse(JSON.stringify(s)))
+        assert.deepEqual(saved.activeFestival,festival)
+        assert.equal(saved.timeOfDay,s.timeOfDay)
+        const legacy=JSON.parse(JSON.stringify(s))
+        delete legacy.timeOfDay
+        delete legacy.activeFestival.timeOfDay
+        delete legacy.activeFestival.venue
+        const restored=E.restoreCampaignSave(legacy)
+        assert.equal(restored.activeFestival?.venue,festival.venue)
+        assert.equal(restored.activeFestival?.timeOfDay,'night')
+        legacy.phase='season_running'
+        legacy.activeFestival.activeUntilSolarTermIndex++
+        const repaired=E.restoreCampaignSave(legacy)
+        assert.equal(repaired.activeFestival,null)
+        assert.equal(repaired.timeOfDay,'day')
+        apply(E.endFestivalScene(s))
+        assert.equal(s.activeFestival,null)
+        assert.equal(s.timeOfDay,'day')
+        assert.equal(E.endFestivalScene(s),s)
         break
       }
       case 'commune_transition':apply(E.confirmCommuneTransition(s));break
@@ -258,14 +325,66 @@ function campaign(strategy:0|1|2){
         while(s.debate!.stage==='intro')apply(E.advanceDebateIntro(s))
         assert.equal(E.signDebateDecision(s,'truthful_hold'),s)
         for(const [i,t] of d.testimonies.entries()){
-          const card=s.evidenceBag.find(c=>c.unlocked&&t.validEvidenceIds.includes(c.id))
-          if(!card)continue
+          const card=s.evidenceBag.find(c=>c.unlocked&&c.earliestValidYear<=s.year&&t.validEvidenceIds.includes(c.id))
+          assert(card,t.id)
           apply(E.selectDebateTestimony(s,i))
+          const before=s.debate!.persuasion
+          if(t.requiresPressFirst){
+            const early=E.presentEvidenceToTestimony(s,card.id)
+            assert.equal(early.debate!.authority,92)
+            assert.equal(early.debate!.politicalRiskInMeeting,3)
+            assert.equal(early.debate!.persuasion,before)
+          }
           apply(E.pressCurrentTestimony(s))
+          if(t.pressAmendsStatement){
+            const amended=s.debate!.testimonies[i].statement
+            assert.equal(amended,t.pressAmendsStatement.amendedStatement)
+            assert(amended.includes(t.pressAmendsStatement.highlightPhrase),t.id)
+          }
           apply(E.presentEvidenceToTestimony(s,card.id))
           assert.equal(s.debate!.lastFeedback.type,'hit')
+          if(t.counterAttack){
+            const a=t.counterAttack
+            assert.equal(s.debate!.testimonies[i].counterStage,'active')
+            assert.equal(s.debate!.persuasion,E.clamp(before+Math.ceil(t.persuasionGain*.45)))
+            const back=E.selectDebateTestimony(E.selectDebateTestimony(s,(i+1)%d.testimonies.length),i)
+            const wrong=E.resolveDebateCounterChoice(back,a.rebuttalChoices.find(c=>!c.correct)!.id)
+            assert.equal(wrong.debate!.authority,86)
+            assert.equal(wrong.debate!.politicalRiskInMeeting,5)
+            assert.equal(wrong.debate!.testimonies[i].counterStage,'active')
+            const available=s.evidenceBag.filter(c=>c.unlocked&&c.earliestValidYear<=s.year)
+            const bad=available.find(c=>!a.validFollowupEvidenceIds?.includes(c.id))!
+            const miss=E.presentEvidenceToTestimony(back,bad.id)
+            assert.equal(miss.debate!.authority,90)
+            assert.equal(miss.debate!.politicalRiskInMeeting,4)
+            const follow=available.find(c=>a.validFollowupEvidenceIds?.includes(c.id))
+            if(follow){
+              if(wrong.gameOver)assert.equal(wrong.gameOver.code,'political_removal')
+              const recovered=E.presentEvidenceToTestimony(wrong.gameOver?back:wrong,follow.id)
+              assert(recovered.debate!.testimonies[i].broken)
+              assert.equal(recovered.debate!.persuasion,E.clamp(before+t.persuasionGain))
+            }
+            const answer=a.rebuttalChoices.find(c=>c.correct)!.id
+            apply(E.resolveDebateCounterChoice(s,answer))
+            assert.equal(E.resolveDebateCounterChoice(s,answer),s)
+          }
+          assert(s.debate!.testimonies[i].broken)
+          assert.equal(s.debate!.persuasion,E.clamp(before+t.persuasionGain))
         }
-        apply(E.signDebateDecision(s,reckless?'staged_reweigh':'truthful_hold'))
+        assert.equal(s.debate!.stage,'final_sign')
+        apply(E.signDebateDecision(s,d.debateKey==='debate_1966_red_guard_office'?(reckless?'partial_inflate':'truthful_hold'):reckless?'staged_reweigh':'truthful_hold'))
+        assert(s.storyFlags[d.debateKey])
+        if(d.debateKey==='debate_1966_red_guard_office'){
+          assert.equal(s.phase,'autumn_ledger')
+          assert.equal(s.political?.cadreStanding,reckless?'sidelined':'active')
+        }
+        if(s.year===1959)assert.equal(s.phase,'autumn_ledger')
+        if(s.year===1962)assert(s.storyFlags.sixty_debate_settled&&String(s.phase)==='season_summary')
+        if(s.year===1983){
+          assert.equal(s.storyFlags.contract_debate_consensus,!reckless)
+          assert.equal(s.phase,'act5_disposal')
+          assert(s.disposalAct5.activated)
+        }
         if(d.debateKey==='debate_1967_spring_plow'){
           const verdict={embezzler:'repay',veteran_captain:'reinstate',clan_frameup:'exonerate',antiViolenceEnforced:true} as const
           assert.equal(E.executeMassVerdict(s,{...verdict,antiViolenceEnforced:false}).gameOver?.code,'violence_chaos')
@@ -279,7 +398,7 @@ function campaign(strategy:0|1|2){
         const plan=E.getDefaultAutumnSettlementPlan(s)
         plan.accumulationRate=ambitious?.08:reckless?.01:.045
         plan.basicRationRatio=reckless?.7:.9
-        if(reckless)plan.auditChoice='cover_up'
+        if(reckless)plan.auditChoice='partial_writeoff'
         const expected=E.previewAutumnSettlement(s,plan)
         apply(E.executeAutumnSettlement(s,plan))
         assert.deepEqual(s.lastAutumnReport,expected)
@@ -315,12 +434,17 @@ function campaign(strategy:0|1|2){
       default:throw Error(s.phase)
     }
   }
-  assert.equal(chapters.size,16)
+  assert.equal(chapters.size,25)
   assert.equal(steps,E.featuredSeasons.length*6-2)
-  assert.equal(debates,4)
+  assert.equal(debates,8)
+  assert.equal(seasons,31)
   assert.equal(s.year,1983)
-  assert.equal(s.triggeredEventIds.length,MVP_EVENTS.length+CAMPAIGN_EVENTS.length)
-  assert.equal(s.campaignChapterIndex,15)
+  assert.equal(s.triggeredEventIds.length,ALL_EVENTS.length)
+  assert.equal(s.campaignChapterIndex,24)
+  for(const c of ['red_guard_storm','lin_biao_shock','criticize_tail','national_mourning','post_gang_turn'])
+    assert(climates.has(c),'Missing climate '+c)
+  assert.equal(festivals.size,6)
+  assert.deepEqual(festivals,new Set(V7_FESTIVAL_EVENTS.map(event=>event.id)))
   assert.equal(E.executeAct5Cut4FinalAssembly(s,'split_household'),s)
   assert(s.fourCleanups.completed&&s.massVerdictCompleted&&s.youth.transformed)
   assert.equal(s.fourCleanups.penaltiesApplied.length>0,reckless)
@@ -329,7 +453,7 @@ function campaign(strategy:0|1|2){
   const d=s.disposalAct5
   assert(Object.values(d.legacyDimensions!).every(v=>v>=0&&v<=100))
   console.log(['激进水利工业派','稳健保粮集体派','短视折卖失衡派'][strategy],{steps,seasons,operations,gaps,debates,built:built.length,
-    cash:s.accounts.cashYuan,trust:s.trust,ending:d.endingId,...d.legacyDimensions})
+    festivals:festivals.size,cash:s.accounts.cashYuan,trust:s.trust,ending:d.endingId,...d.legacyDimensions})
   assert.equal(d.endingId,['unified_township_enterprise','sturdy_water_migration','fragmented_decline'][strategy])
   return d.endingId
 }

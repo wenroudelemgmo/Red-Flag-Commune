@@ -354,7 +354,57 @@ export interface AutumnSettlementReport {
 
 export type MeetingVenue = 'field_meeting' | 'meal_meeting' | 'evening_committee' | 'red_document';
 
+export type PoliticalClimateMode =
+  | 'normal_construction' | 'leap_frenzy' | 'adjustment_recovery' | 'four_cleanups'
+  | 'red_guard_storm' | 'lin_biao_shock' | 'criticize_tail' | 'national_mourning'
+  | 'post_gang_turn' | 'reform_transition';
+export type CadreStandingStatus = 'active' | 'self_review' | 'sidelined' | 'reinstated_revcom';
+export interface PoliticalState {
+  climate: PoliticalClimateMode;
+  movementIntensity: number; // 0..100
+  redGuardPresence: boolean;
+  bigCharacterPosters: boolean;
+  struggleStageActive: boolean;
+  halfMastMourning: boolean;
+  cadreStanding: CadreStandingStatus;
+  tailCuttingStrict: boolean;
+  sloganEfficiencyPenalty: number; // 0..0.25
+  broadcastTicker: string;
+}
+export type FestivalType = 'spring_festival' | 'august_first' | 'mid_autumn_harvest' | 'national_day_cinema';
+export type TimeOfDay = 'day' | 'dusk' | 'night';
+export type FestivalVenue = 'square' | 'riverbank';
+export interface ActiveFestivalState {
+  eventId?: string;
+  venue: FestivalVenue;
+  timeOfDay: TimeOfDay;
+  famineQuiet?: boolean;
+  type: FestivalType;
+  title: string;
+  activeUntilSolarTermIndex: number;
+  herderRelievedByCadre: boolean;
+}
+export interface DialogueBeat {
+  speakerName: string;
+  speakerRole: string;
+  portrait?: string;
+  text: string;
+  mood?: 'normal' | 'happy' | 'angry' | 'sad' | 'shocked';
+}
+
 export interface EventChoiceEffect {
+  movementIntensityDelta?: number;
+  triggerFestival?: {
+    type: FestivalType;
+    title: string;
+    venue?: FestivalVenue;
+    timeOfDay?: TimeOfDay;
+    herderRelievedByCadre?: boolean;
+    famineQuiet?: boolean;
+  };
+  setPoliticalClimate?: PoliticalClimateMode;
+  setCadreStanding?: CadreStandingStatus;
+  setTailCuttingStrict?: boolean;
   grainDeltaJin?: number;
   cashDeltaYuan?: number;
   publicAccumulationDelta?: number;
@@ -386,6 +436,7 @@ export interface EventChoice {
 }
 
 export interface EventOutcomeFeedback {
+  timeOfDay?: TimeOfDay;
   eventId: string;
   eventTitle: string;
   choiceLabel: string;
@@ -407,6 +458,11 @@ export interface EventOutcomeFeedback {
 }
 
 export interface GameEvent {
+  timeOfDay?: TimeOfDay;
+  festivalVenue?: FestivalVenue;
+  category?: 'politics' | 'daily' | 'festival' | 'farming';
+  festivalType?: FestivalType;
+  dialogueBeats?: DialogueBeat[];
   id: string;
   title: string;
   venue: MeetingVenue;
@@ -448,6 +504,29 @@ export interface DebateIntroLine {
   text: string;
 }
 
+export interface DebatePressBeat {
+  speaker: 'mo' | 'opponent' | 'crowd';
+  name: string;
+  text: string;
+}
+
+export interface DebateCounterChoice {
+  id: string;
+  label: string;          // 临场反击措辞（零剧透！绝不写“正确/破绽”标签）
+  correct: boolean;
+  responseLine: string;   // 对方听到此句后的即时反应或当场哑火
+}
+
+export interface DebateCounterAttack {
+  opponentCounterLine: string;          // 第一击被戳穿后，对方恼羞成怒的“反咬一口/强词夺理”
+  protagonistPrompt: string;            // 莫有成捕捉到的反击思路（白话、非剧透）
+  validFollowupEvidenceIds?: string[];  // 可选：也可直接再拍补证压死
+  rebuttalChoices: DebateCounterChoice[]; // 3 个临场应答选项（1 个直中要害 correct:true，2 个落入圈套或过软 correct:false）
+  finalKnockoutLine: string;            // 彻底击破时的重锤定盘台词
+  opponentBreakdownLine: string;        // 对方彻底理屈/汗颜/哑火的画面台词
+  audienceCheer: string;                // 台下社员/代表轰然叫好或点头议论
+}
+
 export interface DebateTestimony {
   id: string;
   index: number;
@@ -474,6 +553,21 @@ export interface DebateTestimony {
   persuasionGain: number;         // 攻破此句推进的【上级信服度】
   broken: boolean;
   pressed: boolean;
+  shoutText?: string;                    // 拍证呐喊特写，如 '慢着！' | '请看原账！' | '实据在此！' | '白纸黑字！' | '且慢！'
+  requiresPressFirst?: boolean;          // 为 true 时必须先点【追问细节】逼出改口破绽才能拍证击破
+  pressAmendsStatement?: {
+    amendedStatement: string;            // 追问后被当场改写的新证言
+    highlightPhrase: string;             // 新证言中最刺眼的矛盾短语（必须精确为 amendedStatement 的子串！）
+  };
+  pressDialogue?: DebatePressBeat[];     // 2–3 拍快节奏追问交锋对白（莫有成发难 → 对方支吾改口 → 台下骚动）
+  counterAttack?: DebateCounterAttack;   // 二段“反咬一口 → 临场反击绝杀”高潮交锋
+  counterStage?: 'none' | 'active' | 'cleared';
+  crowdChatter?: {
+    onStart: string;
+    onPress: string;
+    onHit: string;
+    onMiss: string;
+  };
 }
 
 export interface DebateFinalDecision {
@@ -492,9 +586,18 @@ export interface DebateFinalDecision {
 }
 
 export interface DebateSessionState {
+  venueStyle?: 'commune_hall' | 'brigade_office_redguard' | 'threshing_struggle' | 'county_site';
   introLines: DebateIntroLine[]
   finalDecisions: DebateFinalDecision[]
-  debateKey: 'debate_1958_leap' | 'debate_1964_sugarcane' | 'debate_1967_spring_plow' | 'debate_1974_mechanization'
+  debateKey:
+    | 'debate_1958_leap'
+    | 'debate_1959_canteen'
+    | 'debate_1962_sixty'
+    | 'debate_1964_sugarcane'
+    | 'debate_1966_red_guard_office'
+    | 'debate_1967_spring_plow'
+    | 'debate_1974_mechanization'
+    | 'debate_1983_contract'
   minBrokenRequired: number
   id: string;
   title: string;
@@ -589,6 +692,7 @@ export type GamePhase =
   | 'title'               // 复古档案封面开场
   | 'assembly'            // 季初：社员代表大会（三段式排工定盘）
   | 'season_running'      // 季中：沙盘自动推演（6个节气心跳）
+  | 'festival_scene'
   | 'event_modal'         // 季中暂停：地头会/饭场会/支委碰头会/红头文件
   | 'autumn_ledger'       // 秋季末：草纸双红线集体大账本与分配
   | 'season_summary'      // 冬/春/夏季末：季度结账单与过渡
@@ -614,6 +718,7 @@ export interface GameOverReason {
 export type CampaignChapterId = '1957_autumn'|'1957_winter'|'1958_spring'|'1958_summer'|'1958_autumn'
   |'1959_autumn'|'1962_spring'|'1963_winter'|'1964_autumn'|'1965_winter'|'1966_summer'|'1967_spring'
   |'1969_autumn'|'1972_summer'|'1976_autumn'|'1983_act5'
+  |'1960_winter'|'1961_autumn'|'1966_autumn'|'1967_autumn'|'1968_summer'|'1971_autumn'|'1974_winter'|'1976_spring'|'1976_winter'|'1979_spring'|'1981_autumn'
 export interface CampaignChapterDef {
   id: CampaignChapterId
   act: ActPhase
@@ -646,6 +751,9 @@ export interface HighYieldAgronomyState {
 export type Act5LegacyEndingId = 'unified_township_enterprise'|'sturdy_water_migration'|'hollow_factory_privatized'|'fragmented_decline'
 
 export interface GameState {
+  timeOfDay: TimeOfDay;
+  political?: PoliticalState;
+  activeFestival?: ActiveFestivalState | null;
   campaignChapterIndex:number
   yearCarryoverReport:{fromYear:number;toYear:number;yearsSkipped:number;summaryLines:string[];grainDelta:number;cashDelta:number;literacyDelta:number}|null
   canteenPolicy:CanteenPolicy
@@ -706,6 +814,7 @@ export interface GameState {
   triggeredEventIds: string[];
   storyFlags: Record<string, boolean>;
   evidenceBag: EvidenceCard[];
+  readRedHeaderDocIds: string[];
   debate: DebateSessionState | null;
 
   // ---- 季度结算与日志 ----

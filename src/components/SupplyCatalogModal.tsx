@@ -1,9 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Hammer, ScrollText, Store, X } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
-import { getNextBlueprint, SUPPLY_CATALOG } from '../data';
+import { getNextBlueprint, SUPPLY_CATALOG, SUPPLY_ICON_INDEX } from '../data';
 import { RectStamp } from './RedSeal';
 import { transact } from './EraPoliciesModal';
+
+function SupplyIcon({id}:{id:string}) {
+  const cell = SUPPLY_ICON_INDEX[id];
+  if (cell == null) return null;
+  return <span className="supply-icon" aria-hidden="true" style={{
+    backgroundPosition: `${cell % 4 * 100 / 3}% ${Math.floor(cell / 4) * 100 / 3}%`,
+  }}/>;
+}
 
 /**
  * 【基建与供销】综合账册弹窗（对应底部桌面主菜单第 3 按钮）
@@ -124,7 +132,8 @@ export const SupplyCatalogModal: React.FC = () => {
                     >
                       <div>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-sm text-[#221A12]">{cardTitle}</span>
+                          {(node.underConstruction || availableBp) && <SupplyIcon id="blueprint_construction"/>}
+                          <span className="flex-1 font-bold text-sm text-[#221A12]">{cardTitle}</span>
                           {isUnbuiltProject ? (
                             <span className="text-[11px] font-bold text-[#2F6846] shrink-0">
                               当期可筹建
@@ -228,7 +237,8 @@ export const SupplyCatalogModal: React.FC = () => {
                       className="p-3 rounded-sm border bg-[#FCF8EC] border-[#8C7451]"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-sm text-[#221A12]">{item.name}</span>
+                        <SupplyIcon id={id}/>
+                        <span className="flex-1 font-bold text-sm text-[#221A12]">{item.name}</span>
                         <span className="font-mono text-xs font-bold text-[#7A4E2D]">
                           ¥{item.priceYuan}
                         </span>

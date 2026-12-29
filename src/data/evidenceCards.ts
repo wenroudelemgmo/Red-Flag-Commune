@@ -439,6 +439,197 @@ for (const [id, date, title, category, summary] of datedRecords) {
   });
 }
 
+export interface EvidenceLifecycleMeta {
+  validUntilYear?: number;
+  relevantDebateKeys?: string[];
+  archiveNote: string;
+}
+
+/**
+ * 支书档案袋全 23 份底账与政策卷宗的时效与归档元数据
+ * 严格对照 src/data/debate1958.ts 与 src/data/debatesAllActs.ts 全部 7 场大会的 validEvidenceIds 与 validFollowupEvidenceIds 核验：
+ * 凡后续大会仍须出示之实据，均保持活跃有效，绝不提前归入旧卷。
+ */
+export const EVIDENCE_LIFECYCLE: Record<string, EvidenceLifecycleMeta> = {
+  // ==================== 常青动态底账（贯穿全篇或跨时期续记） ====================
+  ev_a_land_ledger: {
+    relevantDebateKeys: [
+      'debate_1958_leap',
+      'debate_1959_canteen',
+      'debate_1962_sixty',
+      'debate_1964_sugarcane',
+      'debate_1974_mechanization',
+      'debate_1983_contract',
+    ],
+    archiveNote:
+      '全大队三千亩耕地按海拔、地类与早晚造收成逐年续记，从合作社起步、秋粮核实、六十条划地、山区农机化到联产承包丈量始终随身在册。',
+  },
+  ev_f_canal_flow: {
+    relevantDebateKeys: [
+      'debate_1958_leap',
+      'debate_1964_sugarcane',
+      'debate_1967_spring_plow',
+      'debate_1974_mechanization',
+      'debate_1983_contract',
+    ],
+    archiveNote:
+      '从泥土干渠暗渗记到跨沟渡槽与枯水季渠尾实测，历年逐季续填，是五场核心大会均须出示的常青水利实录。',
+  },
+  ev_g_three_households: {
+    relevantDebateKeys: [
+      'debate_1958_leap',
+      'debate_1959_canteen',
+      'debate_1962_sixty',
+      'debate_1964_sugarcane',
+      'debate_1967_spring_plow',
+      'debate_1974_mechanization',
+      'debate_1983_contract',
+    ],
+    archiveNote:
+      '弱劳力户、妇女夜磨照护与五保老人的逐季民情饭簿，贯穿全部七场干部与社员大会，是红旗村最坚硬的民生底线实证。',
+  },
+  books: {
+    relevantDebateKeys: ['debate_1974_mechanization', 'debate_1983_contract'],
+    archiveNote:
+      '自建社以来历年粮钱、公积累、农机折旧与五保实付总账，既是农机化现场会硬账，也是八三年转轨清产溯源的压卷基期总册。',
+  },
+  land: {
+    relevantDebateKeys: ['debate_1983_contract'],
+    archiveNote:
+      '一九七九年春起逐块造册的田亩地力、灌溉轮次与集体财产出资清册，连同八三年春实盘补页，成为封账转轨大辩论的现行底本。',
+  },
+
+  // ==================== 跨阶段动态底账（前期核心，后期由总册承接归档） ====================
+  ev_c_weigh_slips: {
+    validUntilYear: 1970,
+    relevantDebateKeys: [
+      'debate_1958_leap',
+      'debate_1959_canteen',
+      'debate_1962_sixty',
+      'debate_1967_spring_plow',
+    ],
+    archiveNote:
+      '一九五七年建账的同号两联与湿谷折干原单，在一九五八核产、一九五九秋粮核实、一九六二清退牛账与一九六七背靠背查账中均须核验；此后归入历年总册备查。',
+  },
+  ev_d_granary_yard: {
+    validUntilYear: 1962,
+    relevantDebateKeys: ['debate_1958_leap'],
+    archiveNote:
+      '建社初期泥砖主仓与晒坪实丈尺码日记，一九五八年公社核仓交锋后随早期仓房旧册归档存照。',
+  },
+  ev_e_bridge_ration: {
+    validUntilYear: 1965,
+    relevantDebateKeys: [
+      'debate_1958_leap',
+      'debate_1959_canteen',
+      'debate_1962_sixty',
+      'debate_1964_sugarcane',
+    ],
+    archiveNote:
+      '荒月与巩固期逐户核定过桥口粮天数的关键底单，在一九五八、一九五九、一九六二与一九六四四场大会上守住了弱户饭碗；一九六六年后归档备查。',
+  },
+  cane: {
+    validUntilYear: 1978,
+    relevantDebateKeys: ['debate_1964_sugarcane', 'debate_1974_mechanization'],
+    archiveNote:
+      '四队鲜蔗过秤、桐籽收据与粮站奖售粮清册，既在一九六四年保住山坳林坡，亦在一九七四年农机现场会证实用款来源；一九七九年转轨摸底后归卷。',
+  },
+
+  // ==================== 严格阶段性政策与专项旧卷 ====================
+  ev_b_trial_plot: {
+    validUntilYear: 1959,
+    relevantDebateKeys: ['debate_1958_leap'],
+    archiveNote:
+      '一九五八年一队二十亩早稻配对试种实测原单，专为当年秋公社筹备大会戳破虚报浮夸所用，次年结案封存。',
+  },
+  ev_h_policy_docs: {
+    validUntilYear: 1965,
+    relevantDebateKeys: [
+      'debate_1958_leap',
+      'debate_1962_sixty',
+      'debate_1964_sugarcane',
+    ],
+    archiveNote:
+      '社内早期留存的一九五六示范章程、一九五八农业税条例与建社决议汇编，在一九五八核产、一九六二五保供养溯源与一九六四保蔗会均据理引用，一九六五年后归入早期政策旧卷。',
+  },
+  letter: {
+    validUntilYear: 1962,
+    relevantDebateKeys: ['debate_1959_canteen'],
+    archiveNote:
+      '一九五九年春县委转抄的〈党内通信〉急件，是一九五九秋粮核实与食堂定量会坚持“收获多少讲多少”的定海神针，核算下放到队后归档留念。',
+  },
+  sixty: {
+    validUntilYear: 1970,
+    relevantDebateKeys: [
+      'debate_1962_sixty',
+      'debate_1964_sugarcane',
+      'debate_1967_spring_plow',
+    ],
+    archiveNote:
+      '〈农业六十条〉修正本及退赔核算文件，在一九六二退赔下放会、一九六四保蔗会与一九六七春耕评议会均作权责准绳；一九七一年后转为常备旧卷。',
+  },
+  diverse: {
+    validUntilYear: 1965,
+    relevantDebateKeys: ['debate_1964_sugarcane'],
+    archiveNote:
+      '广西分区发展与“以粮为纲，全面发展”专题剪存，专用于一九六四年秋季农业工作会捍卫山区林副业，会后封卷归档。',
+  },
+  audit: {
+    validUntilYear: 1970,
+    relevantDebateKeys: ['debate_1967_spring_plow'],
+    archiveNote:
+      '一九六五年冬社教“四清”四桌交叉核账结案簿，在一九六七年春耕评议会澄清旧账诬告时立下大功，一九七一年后并入历年总册。',
+  },
+  sixteen: {
+    validUntilYear: 1970,
+    relevantDebateKeys: ['debate_1967_spring_plow'],
+    archiveNote:
+      '一九六六年八月〈十六条〉报载摘录，一九六七年晒谷场评议大会制止武斗之关键条文，风波平息后于一九七零年封存归档。',
+  },
+  ten: {
+    validUntilYear: 1970,
+    relevantDebateKeys: ['debate_1967_spring_plow'],
+    archiveNote:
+      '一九六六年十二月〈农村十条（草案）〉传达摘录，用于一九六七年春耕会制止乱扣工分与包办队务，一九七零年后封卷归档。',
+  },
+  plow: {
+    validUntilYear: 1970,
+    relevantDebateKeys: ['debate_1967_spring_plow'],
+    archiveNote:
+      '一九六七年二月中央致全国农村春耕来信，当年春耕评议大会保农时、保老队长将功补过之核心红头文件，此后归入历史卷宗。',
+  },
+  pan: {
+    validUntilYear: 1970,
+    relevantDebateKeys: ['debate_1967_spring_plow'],
+    archiveNote:
+      '一九六七年春三队十八户跨房支社员联名红指印与核查记录，专用于春耕评议会还清白、稳牛班，结案后归档存照。',
+  },
+  tech: {
+    validUntilYear: 1978,
+    relevantDebateKeys: ['debate_1974_mechanization'],
+    archiveNote:
+      '插队知青、农中毕业生与县厂学徒修配班实操点名册，一九七四年县委农机化现场会证明人才底气的核心名册，一九七九年转轨后封卷。',
+  },
+  hydro: {
+    validUntilYear: 1978,
+    relevantDebateKeys: ['debate_1974_mechanization'],
+    archiveNote:
+      '峡谷小水电站装机试机与丰枯错峰出力台账，一九七四年农机现场会力证山上稳电之硬据，一九七九年摸底后并入集体资产清册。',
+  },
+  repair: {
+    validUntilYear: 1978,
+    relevantDebateKeys: ['debate_1974_mechanization'],
+    archiveNote:
+      '大队农机修配厂交工验收与分级修配台账，一九七四年现场会答复“机子坏了谁修”的实证，一九七九年转轨清产后归档。',
+  },
+  arch: {
+    validUntilYear: 1978,
+    relevantDebateKeys: ['debate_1974_mechanization'],
+    archiveNote:
+      '跨沟青石拱渡槽通水验收与渠尾量水记录，一九七四年现场会佐证山区水系与机牛分区的关键实据，一九七九年后并入资产清册。',
+  },
+};
+
 export const FUTURE_LOCKED_POLICY_CARDS: Array<{
   id: string;
   title: string;

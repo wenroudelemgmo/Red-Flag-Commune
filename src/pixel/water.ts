@@ -1,18 +1,69 @@
-import { art } from './isoSprites';
+import { art, cell } from './isoSprites';
 import { noise } from './isoPalette';
-import { north, river, south, channel, stream, wheel, WORLD_W, type ObjectAt } from './isoWorld';
-import { dry, line, stones } from './ground';
+import { north, river, south, lake, basin, basinPoint, fields, ridges, nearPath, WORLD_W, type XY, type ObjectAt } from './isoWorld';
+import { dry, drySection, stones, waterways, surface, paintBed, paddy, type Surface } from './ground';
 import type { GameState } from '../engine/types';
+import { phaseColor, targetPhase, lampGain, type LightEmitter } from './buildingLights';
 type C = CanvasRenderingContext2D;
-let riverMask: Path2D | undefined;
-function channelMask() {
-  if (!riverMask) {
-    riverMask = new Path2D();
-    for (let x = 0; x <= WORLD_W; x += 3) riverMask.lineTo(x, north(x));
-    for (let x = WORLD_W; x >= 0; x -= 3) riverMask.lineTo(x, south(x));
-    riverMask.closePath();
+
+function waterPalette(g?: GameState, p = targetPhase(g)) {
+  const moon = g?.activeFestival?.type === 'mid_autumn_harvest';
+  return {
+    shade: phaseColor(p,'#c46c2a00','#c46c2a30',moon ? '#182e6036' : '#11245159'),
+    glint: phaseColor(p,'#fff5bdce','#ffe198e8',moon ? '#f2f9ffff' : '#dbedffe0'),
+    ripple: phaseColor(p,'#bdf6de76','#ffb66278',moon ? '#c0e5ffad' : '#90beef63'),
+    reflection: p<=1 ? 1-.14*p : .86-(p-1)*(moon ? .18 : .36),
+  };
+}
+type Palette = ReturnType<typeof waterPalette>;
+
+// Reflections can remain visible when the actual lamps are just above the viewport.
+export function riverReflections(c:C,g:GameState,t:number,lights:LightEmitter[],lightPhase=targetPhase(g)) {
+  c.save();
+  c.clip(waterways(g.nodes.water_canal.level).river.mask);
+  const gain=lampGain(lightPhase);
+  for (const e of lights) {
+    const bank=north(e.x), distance=bank-e.y;
+    if (distance<0 || distance>e.radius+55 || e.radius<80 || e.kind==='cinema') continue;
+    c.fillStyle=e.color;
+    for(let i=0;i<31;i++) {
+      const u=i/30, phase=t*2.8+i*1.7+e.x;
+      const x=e.x+Math.sin(phase)*5+(noise(i+e.x)-.5)*(14+u*27);
+      const width=Math.round((5+noise(i+3)*15)*(1-.58*u));
+      c.globalAlpha=gain*e.coreAlpha*(.33+.13*Math.sin(phase*.7))*(1-.85*u);
+      c.fillRect(Math.round(x-width/2),Math.round(bank+8+60*u),width,1+(i%4===0?1:0));
+    }
   }
-  return riverMask;
+  c.restore();
+}
+
+// A scanline reflection and a short train of highlights advect along each run's centre.
+function shimmer(c:C,s:Surface,t:number,count:number,speed:number,broken=false,paths:XY[][]=[],palette:Palette=waterPalette()){
+  c.save(); c.clip(s.mask);
+  c.fillStyle=palette.shade; c.fill(s.mask);
+  const {runs,horizontal}=s;
+  for(let i=0;i<count;i++){
+    const j=Math.floor((noise(i+19)*runs.length+t*speed)%runs.length);
+    const [u,a,b]=runs[j];
+    if(b<=a || (broken && drySection(u))) continue;
+    const v=Math.floor(a+(b-a)*(.18+.64*noise(i+211)));
+    const x=horizontal?v:u,y=horizontal?u:v;
+    if(paths.some(p=>nearPath(x,y,p,16))) continue;
+    const wave=Math.sin(t*2.4+i);
+    c.fillStyle=i%2?'#183f532f':palette.ripple;
+    c.fillRect(x+Math.round(wave*2)-3,y,6,2);
+    c.fillStyle=wave>.78?(palette.glint):(palette.ripple);
+    for(let k=0;k<4 && j+k<runs.length;k++){
+      const [q,l,h]=runs[j+k];
+      if(broken && drySection(q)) break;
+      const d=v+Math.round((l+h-a-b)/2);
+      c.fillRect(horizontal?d:q,horizontal?q:d,1+(i%2),1);
+    }
+  }
+  c.restore();
+}
+export function wake(c:C,x:number,y:number,t:number){
+  c.save(); c.clip(waterways(1).river.mask); foam(c,x,y,t,54); c.restore();
 }
 export function foam(c: C, x: number, y: number, t: number, size: number) {
   c.fillStyle = '#e6fff0';
@@ -26,15 +77,35 @@ export function foam(c: C, x: number, y: number, t: number, size: number) {
     );
   }
 }
-export function water(c: C, g: GameState, t: number, trees: ObjectAt[]) {
+export function water(c:C,g:GameState,t:number,trees:ObjectAt[],left=0,top=0,w=WORLD_W,h=Infinity,lightPhase=targetPhase(g)){
+  const map=waterways(g.nodes.water_canal.level);
+  const palette=waterPalette(g,lightPhase);
+  if(top<1920 && top+h>1530) riverLight(c,t,trees,map.river,palette);
+  if(left<870 && top<500 && left+w>230) lakeLight(c,t,trees,map.lake,palette);
+  if(left<610 && top+h>=585){
+    shimmer(c,map.brook,t,215,38,false,[],palette);
+    shimmer(c,map.plunge,t,45,16,false,[],palette);
+  }
+  if(top<620 && top+h>260){
+    for(const reach of map.ditch) shimmer(c,reach,t,Math.ceil(reach.runs.length/8),32,dry(g),[],palette);
+    if(!dry(g)) shimmer(c,map.tail,t,9,22,false,[],palette);
+  }
+  for(const f of fields){
+    if(f.left>left+w || f.right<left) continue;
+    const film=paddy(f,g);
+    if(film) shimmer(c,film,t,Math.ceil((f.right-f.left)/34),3,false,ridges(f,g.disposalAct5.landSplitSigned).paths,palette);
+  }
+}
+function riverLight(c:C,t:number,trees:ObjectAt[],s:Surface,palette:Palette){
   c.save();
-  c.save();
-  c.clip(channelMask());
+  c.clip(s.mask);
+  c.fillStyle=palette.shade; c.fillRect(0,1500,WORLD_W,450);
   // Reflect native horizontal scanlines, offset independently by surface ripples.
   for (const a of trees) {
     if (a.y < 1100 || a.y > north(a.x)) continue;
     const img = art[a.key];
-    c.globalAlpha = 0.19;
+    if (!img) continue;
+    c.globalAlpha = 0.19*palette.reflection;
     for (let i = 0; i < Math.min(94, img.height); i += 2) {
       const y = Math.round(north(a.x) + i + 4);
       const x = Math.round(a.x - img.width / 2 + 5 * Math.sin(i * 0.65 + t * 3));
@@ -46,7 +117,7 @@ export function water(c: C, g: GameState, t: number, trees: ObjectAt[]) {
   const peak = art.karst_peak_2_v5;
   for (const x of [220, 680, 2030, 2500]) {
     for (let i = 0; i < 90; i += 2) {
-      c.globalAlpha = 0.105 * (1 - i / 92);
+      c.globalAlpha = 0.105 * (1 - i / 92)*palette.reflection;
       c.drawImage(
         peak,
         0,
@@ -65,7 +136,7 @@ export function water(c: C, g: GameState, t: number, trees: ObjectAt[]) {
     const x = Math.floor((noise(i) * WORLD_W + t * (13 + noise(i + 11) * 22)) % WORLD_W);
     const y = Math.round(north(x) + 8 + (south(x) - north(x) - 20) * noise(i + 13));
     const pulse = Math.sin(t * 3 + i * 71);
-    c.fillStyle = i % 5 ? '#acf4dc61' : pulse > 0.5 ? '#ffeea2' : '#cefef98a';
+    c.fillStyle = i%4===0 && pulse>.45 ? palette.glint : palette.ripple;
     const w = Math.round(8 + pulse * 6);
     c.fillRect(x, y, w, 1);
     if (!(i % 5) && pulse > 0.78) {
@@ -73,89 +144,154 @@ export function water(c: C, g: GameState, t: number, trees: ObjectAt[]) {
       c.fillRect(x + 2, y - 1, 5, 2);
     }
   }
-  for (const a of stones) foam(c, a.x, a.y + 2, t + a.y, Math.floor(a.r));
+  for (const a of stones) {
+    cell(c, 'river_rocks_v6', a.x, a.y, 4, 1, a.frame, 0, false, 55);
+    foam(c, a.x, a.y - 2, t + a.y, 27);
+  }
   for (const [x, y] of [
-    [1462, 1373],
-    [1588, 1389],
-    [wheel.x, wheel.y - 27],
+    [1740, 1748],
+    [1868, 1728],
   ])
     foam(c, x, y, t, 36);
   c.restore();
-  for (let i = 0; i < 180; i++) {
-    const y = Math.floor(545 + ((noise(i) * 760 + t * 78) % 760));
-    if (y >= north(stream(y))) continue;
-    const x = Math.round(stream(y) + (noise(i + 80) - 0.5) * 24);
-    c.fillStyle = '#cdfff8aa';
-    c.fillRect(x, y, 4, 2);
-  }
-  for (let i = 0; i < 110; i++) {
-    const x = Math.floor(560 + ((noise(i) * 1290 + t * 35) % 1290));
-    if (g.nodes.water_canal.level >= 3 && x >= 1250 && x <= 1554) continue;
-    if (dry(g) && ((x - 560) / 5 - 30 + 305) % 61 < 24) continue;
-    c.fillStyle = g.nodes.water_canal.level > 1 ? '#e6fff4' : '#c6d8aa';
-    c.fillRect(x, Math.round(channel(x, g.nodes.water_canal.level) + noise(i + 1) * 10 - 5), 5, 1);
-  }
-  for (let y = 385; y < 538; y++) {
-    const u = (y - 385) / 153,
-      mid = Math.round(462 - 32 * Math.min(1, u * 2) + 4 * Math.sin(9 * u)),
-      r = Math.round(14 + u * 9 + noise(y) * 3);
-    c.fillStyle = '#336d70';
-    c.fillRect(mid - r - 2, y, 2 * r + 4, 1);
-    for (let i = -r; i < r; i++) {
-      const light = noise(i + 41) + 0.6 * Math.sin((y - t * 125) * 0.12 + noise(i) * 5);
-      c.fillStyle = light > 1 ? '#e4fff1' : light > 0.54 ? '#a5e6de' : light > 0.2 ? '#76c7cc' : '#498f99';
-      c.fillRect(mid + i, y, 1, 1);
+}
+function lakeLight(c:C,t:number,trees:ObjectAt[],s:Surface,palette:Palette){
+  c.save();
+  c.clip(s.mask);
+  c.fillStyle=palette.shade; c.fillRect(230,0,640,500);
+  for (const a of [
+    ...trees.filter((a) => a.x < 870 && a.y < 260),
+    { key: 'karst_peak_3_v6', x: 500 },
+    { key: 'karst_peak_1_v5', x: 743 },
+  ]) {
+    const img = art[a.key];
+    if (!img) continue;
+    for (let i = 0; i < 146; i += 2) {
+      c.globalAlpha = 0.23 * (1 - i / 150)*palette.reflection;
+      c.drawImage(
+        img,
+        0,
+        img.height - 2 - i,
+        img.width,
+        2,
+        Math.round(a.x - img.width / 2 + 5 * Math.sin(i * 0.4 + t * 2)),
+        Math.round(lake(a.x)[0]) + i,
+        img.width,
+        2,
+      );
     }
   }
-  foam(c, 430, 536, t, 68);
-  for (let i = 0; i < 48; i++) {
-    const u = (t * 1.5 + noise(i)) % 1;
-    c.fillStyle = '#ebffff';
-    c.fillRect(Math.round(430 + (noise(i + 33) - 0.5) * 88 * u), Math.round(538 - 51 * u * (1 - u)), 2, 2);
+  c.globalAlpha = 1;
+  for (let i = 0; i < 810; i++) {
+    const x = Math.floor(230 + ((noise(i) * 640 + t * 12) % 640)),
+      y = Math.round(195 + noise(i + 16) * 260 + Math.sin(t + i) * 2);
+    const p = Math.sin(t * 2 + i);
+    c.fillStyle = i % 11 === 0 && p > 0.5 ? (palette.glint) : i % 3 ? (palette.ripple) : '#11466352';
+    c.fillRect(x, y, 6 + Math.round(p * 4), 1);
+    if (i % 17 === 0 && p > 0.6) c.fillRect(x + 4, y - 2, 1, 5);
+    else if (i % 4 === 0) c.fillRect(x + 5, y - 1, 7, 1);
   }
   c.restore();
 }
-export function flume(c: C, t: number) {
-  const { x, y } = wheel;
-  // Grounded bamboo A-frame trestles supporting the elevated flume into the riverbank stone catch-basin
-  for (const [d, bot] of [
-    [46, y - 34],
-    [80, y - 38],
-    [110, y - 44],
-  ]) {
-    c.fillStyle = '#3f2a1a';
-    c.fillRect(x + d - 2, y - 66, 5, bot - (y - 66));
-    c.fillStyle = '#734f2f';
-    c.fillRect(x + d - 1, y - 66, 2, bot - (y - 66));
+
+const falls=new Map<number,Surface>();
+export function waterfall(c:C,t:number,tier:number,g?:GameState,lightPhase=targetPhase(g)){
+  const [start,sy]=tier>=3?[458,443]:tier===2?[522,472]:[522,458];
+  if(!falls.has(tier)) falls.set(tier,surface(sy,586,y=>{
+    const u=(y-sy)/(586-sy), mid=start+(520-start)*u+Math.sin(u*6)*3;
+    const r=(tier>=3?34:17)+u*11+noise(y)*2+1.5*Math.sin(u*15);
+    return [mid-r,mid+r];
+  },true));
+  const fall=falls.get(tier)!;
+  c.save(); c.clip(fall.mask);
+  for(const [y,a,b] of fall.runs){
+    const mid=Math.round((a+b)/2);
+    for(let x=a;x<b;x+=2){
+      const d=Math.min(x-a,b-x), seed=noise(x-mid+71);
+      const pulse=seed+.42*Math.sin((y-t*117)*.12+seed*12)+.16*noise(x+y);
+      c.fillStyle=d<2?'#bad6b3':d<5?'#6eb6ae':pulse>1?'#e4fff1':pulse>.55?'#a5e6de':pulse>.2?'#46999b':'#246877';
+      c.fillRect(x,y,2,1);
+    }
   }
-  // Pixel-stepped bamboo water trough
-  for (let dx = 22; dx <= 114; dx += 2) {
-    const ty = Math.round(y - 70 + (dx - 22) * 0.06);
-    c.fillStyle = '#3f2818';
-    c.fillRect(x + dx, ty - 2, 2, 11);
-    c.fillStyle = dx % 8 === 0 ? '#8c5c30' : '#b88246';
-    c.fillRect(x + dx, ty - 1, 2, 8);
-    c.fillStyle = (dx + Math.floor(t * 28)) % 10 < 3 ? '#d8fff8' : '#58bfb8';
-    c.fillRect(x + dx, ty + 1, 2, 4);
+  c.restore();
+  shimmer(c,fall,t,58,94,false,[],waterPalette(g,lightPhase));
+  c.save(); c.clip(waterways(1).plunge.mask);
+  foam(c,520,585,t,85);
+  for(let i=0;i<48;i++){
+    const u=(t*1.5+noise(i))%1;
+    c.fillRect(Math.round(520+(noise(i+33)-.5)*109*u),Math.round(585-59*u*(1-u)),2,2);
   }
-  // Falling water stream from trough lip into stone catch-basin
-  const spoutX = x + 114;
-  const spoutY = y - 64;
-  for (let sy = 0; sy < 18; sy += 2) {
-    c.fillStyle = (sy + Math.floor(t * 36)) % 6 < 2 ? '#ebffff' : '#6ccdc4';
-    c.fillRect(spoutX + Math.floor(sy * 0.2), spoutY + sy, 4, 2);
+  c.restore();
+}
+
+// Local coordinates measured inside the coping. Stop above the lintel, resume below
+// the opening, and leave the west gate and the full thickness of both doors untouched.
+function basinBeds(){
+  const outline:XY[]=[[87,71],[150,71],[187,85],[191,97],[137,120],[99,120],[44,97],[49,85]];
+  function pool(low:boolean){
+    return surface(low?80:71,low?114:119,y=>{
+      const xs:number[]=[];
+      outline.forEach(([x0,y0],i)=>{
+        const [x1,y1]=outline[(i+1)%outline.length];
+        if(y>=Math.min(y0,y1)&&y<Math.max(y0,y1)) xs.push(x0+(x1-x0)*(y-y0)/(y1-y0));
+      });
+      const inset=low?10:0;
+      return [Math.ceil(Math.min(...xs))+inset,Math.floor(Math.max(...xs))-inset];
+    },true);
   }
-  // Bucket splash off top of wheel into trough head
-  for (let i = 0; i < 18; i++) {
-    const u = (t * 1.3 + noise(i)) % 1;
-    c.fillStyle = '#e1ffff';
-    c.fillRect(Math.round(x + 22 + u * 22), Math.round(y - 74 - 38 * u * (1 - u) + noise(i + 2) * 6), 2, 2);
+  return {
+    pool:pool(false), low:pool(true),
+    inlet:surface(10,78,x=>[Math.max(26-x/2,14+x/2),Math.min(58,19+x/2)]),
+    throat:surface(67,79,x=>[Math.round(68-(x-67)*.24),Math.round(73+(x-67)*.5)]),
+    outlet:surface(186,236,x=>[
+      Math.max(136,40+x/2,x>230?158:0),
+      x<226?Math.min(47+x/2,272-x/2):46+x/2,
+    ]),
+  };
+}
+let beds:ReturnType<typeof basinBeds>|undefined;
+export function distribution(c:C,g:GameState,t:number,lightPhase=targetPhase(g)){
+  if(!art[basin.key]) return;
+  const s=beds??=basinBeds(), low=dry(g);
+  cell(c,basin.key,basin.x,basin.y);
+  c.save(); c.translate(...basinPoint(0,0));
+  const pool=low?s.low:s.pool;
+  // Inset in both directions so the deep band follows all eight faces.
+  c.save(); c.clip(pool.mask);
+  const colors=['#9eae83','#75b399','#4aa697','#30918b','#227b7b','#1b696d'];
+  for(const [y,l,r] of pool.runs){
+    const v=Math.abs((y-pool.runs[0][0]+.5)/pool.runs.length*2-1);
+    for(let k=0;k<colors.length;k++){
+      const inset=k*.147;
+      if(k && v+inset+noise(y+k)*.04>=1) break;
+      const d=k?Math.round((r-l)*inset*.5+noise(y+k)*2):0;
+      c.fillStyle=colors[k]; c.fillRect(l+d,y,r-l-2*d,1);
+    }
   }
-  // Splash foam in catch-basin & around bottom wheel paddles
-  foam(c, spoutX + 4, spoutY + 18, t + 1.7, 14);
-  foam(c, x, y - 24, t, 38);
+  c.restore();
+  const palette=waterPalette(g,lightPhase);
+  shimmer(c,pool,t,low?24:63,5,false,[],palette);
+  if(!low){
+    for(const bed of [s.inlet,s.throat,s.outlet]){
+      paintBed(c,bed);
+      shimmer(c,bed,t,Math.ceil(bed.runs.length/6),19,false,[],palette);
+    }
+    c.save(); c.clip(pool.mask); foam(c,78,77,t,17); c.restore();
+  }
+  c.restore();
+}
+const arches=new Map<number,Surface>();
+export function aqueductWater(c:C,x:number,y:number,t:number,low:boolean,g?:GameState,lightPhase=targetPhase(g)){
+  if(!arches.has(x)) arches.set(x,surface(x-76,x+75,u=>{
+    const mid=y-105+(u-x)*.48;
+    return [mid-3,mid+3];
+  }));
+  const reach=arches.get(x)!;
+  paintBed(c,reach,0,low);
+  shimmer(c,reach,t,18,38,low,[],waterPalette(g,lightPhase));
 }
 export function boat(t: number) {
-  const x = Math.round(943 + Math.sin(t * 0.13) * 198);
+  const span = WORLD_W + 250,
+    x = Math.round(-110 + Math.min(span, (t * 19) % (span + 6 * 19)));
   return { x, y: Math.round(river(x) + 20 + Math.sin(t * 2) * 2), key: 'prop_sampan_v5' };
 }

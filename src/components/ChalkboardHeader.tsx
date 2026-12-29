@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { SoundPanel } from './VillageCover';
 import { useGameStore } from '../store/gameStore';
-import { getSolarTerm } from '../data';
+import { getSolarTerm, getWeatherAwareBroadcast } from '../data';
 import { SECONDS_PER_SOLAR_TERM } from '../engine/constants';
 import { getCollectiveGrainDaysLeft } from '../engine';
 
@@ -32,11 +32,18 @@ const WEATHER_CN: Record<string, { label: string; color: string }> = {
  */
 export const ChalkboardHeader: React.FC = () => {
   const game = useGameStore((s) => s.game);
+  const eventFeedback = useGameStore(s => s.eventFeedback);
+  const effectiveTimeOfDay = eventFeedback?.timeOfDay ?? game.timeOfDay;
+  const nightLabel = game.activeFestival ? {
+    spring_festival: '除夕夜', august_first: '夏夜河滩',
+    mid_autumn_harvest: '中秋月夜', national_day_cinema: '冬夜电影',
+  }[game.activeFestival.type] : '夜晚';
   const setSpeed = useGameStore((s) => s.setSpeed);
   const manualStepSolarTerm = useGameStore((s) => s.manualStepSolarTerm);
   const saveToLocal = useGameStore((s) => s.saveToLocal);
 
   const term = getSolarTerm(game.solarTermIndex);
+  const broadcast = getWeatherAwareBroadcast(game);
   const displayTitle = `${game.year}年${SEASON_CN[game.season]} · ${term.name}`;
   const displayDate = game.phase==='commune_transition' ? game.communeTransition.transitionDate
     : game.phase==='cadre_debate' ? game.debate?.dateLabel : term.dateLabel;
@@ -81,11 +88,18 @@ export const ChalkboardHeader: React.FC = () => {
 
   return (
     <header className="notice" data-tutorial="chalkboard">
+      {game.phase !== 'festival_scene' && (broadcast || game.activeFestival) && (
+        <div className="village-radio pointer-events-none" role="status">
+          {game.activeFestival && !game.political?.halfMastMourning && <strong>节日庆典 · {game.activeFestival.title}</strong>}
+          {broadcast && <span>高音喇叭广播　{broadcast}</span>}
+        </div>
+      )}
       {cue && isRunningPhase && <aside className="almanac" key={displayTitle}><strong>{term.name}</strong>{cue}</aside>}
       <div className="calendar">
         <strong key={displayTitle}>{term.name}</strong>
         <div title={game.provinceTitle+' · '+game.brigadeName+' · '+term.farmingCue}>
-          <b>{game.year}年{SEASON_CN[game.season]} · {weatherInfo.label}</b>
+          <b>{game.year}年{SEASON_CN[game.season]} · {effectiveTimeOfDay === 'day' ? weatherInfo.label :
+            <span data-time={effectiveTimeOfDay}>{effectiveTimeOfDay === 'dusk' ? '傍晚暮色' : nightLabel}</span>}</b>
           <small>{displayDate}　{isRunningPhase ? (game.speed?'出工中':'暂歇') : ['第一幕','第二幕','第三幕','第四幕','终章'][game.act-1]}</small>
           <progress value={termPct} max="100" aria-label="节气进度"/>
         </div>
@@ -129,7 +143,7 @@ const MetricCell: React.FC<{
 
   return (
     <div className="flex flex-col items-center leading-none">
-      <span className="text-[10px] text-[#B5C6B9]">{label}</span>
+      <span className="text-[13px] text-[#B5C6B9]">{label}</span>
       <span key={value} className={`font-mono font-bold text-[13px] mt-0.5 ${color}`}>{value}</span>
     </div>
   );

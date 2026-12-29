@@ -64,6 +64,10 @@ export function reviewQuality(s:GameState){
   const rank=['half_month','monthly','quarterly','yearly'].indexOf(s.dazhaiCycle)
   return s.trust>=70+rank*5&&s.cadreTrack.cadreFieldLaborDaysThisSeason>0?1.04+rank*.02:.87-rank*.04
 }
+export function coordination(s:GameState) {
+  return (s.political?.cadreStanding==='sidelined' ? .90 : 1) *
+    ((s.political?.movementIntensity??0)>=70 && s.season!=='winter' ? .95 : 1)
+}
 export function fieldWork(s:GameState,p:SeasonalLaborPlan,rush:boolean) {
   const plan=normalized(p)
   // [设] 林副业、加工和夜校在副业班中分别占六、三、一成。
@@ -81,7 +85,8 @@ export function fieldWork(s:GameState,p:SeasonalLaborPlan,rush:boolean) {
   const route=p.laborSystem==='quota'?1.02+.04*Number(s.quotaPatches.includes('trial_work'))+
     .04*Number(s.quotaPatches.includes('quality_inspection')):p.laborSystem==='dazhai'?reviewQuality(s):1
   const availableFarmUnits=(cap.availableFarmUnits+s.youth.count*(s.youth.transformed?0:.3)*plan.farmingRatio/100)*(1+tools)*route*
-    (s.zhugeliangMeetingHeldThisSeason?1.18:1)
+    coordination(s)*(s.zhugeliangMeetingHeldThisSeason?1.18:1)*
+    (p.workIntensity==='steady'?1:1-(s.political?.sloganEfficiencyPenalty??0))
   return {...cap,availableFarmUnits,plan,completion:clamp(availableFarmUnits*draft*(.85+.002*s.morale)/demand,1.3)}
 }
 

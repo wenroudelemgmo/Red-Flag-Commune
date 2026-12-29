@@ -1,3 +1,5 @@
+import { TermTooltip } from './TermTooltip';
+import { CharacterArt } from './EventModal';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -146,15 +148,18 @@ export const AssemblyModal: React.FC = () => {
               <h3>本季劳动计酬办法</h3>
               <div className="choices">
                 {([['quota','三定包工'],['dazhai','标兵工分自报公议'],['fixed_eval','死分活评']] as const).map(([id,label]) =>
-                  <button key={id} disabled={!isDecisionMode} aria-pressed={plan.laborSystem===id}
-                    onClick={()=>setPlan({...plan,laborSystem:id})}>{label}</button>)}
+                  <span key={id} className="inline-flex items-center">
+                    <button disabled={!isDecisionMode} aria-pressed={plan.laborSystem===id}
+                      onClick={()=>setPlan({...plan,laborSystem:id})}>{label}</button>
+                    <TermTooltip term={label} showIcon/>
+                  </span>)}
               </div>
               {game.year >= 1966 && <MeetingButton/>}
             </section>}
             {/* 1. 劳力排工分配 */}
             <section className="p-3.5 bg-[#FCF8EC] border border-[#8C7451]/65 rounded-sm space-y-2.5 shadow-inner">
               <div className="flex items-center justify-between pb-1 ledger-double-ink">
-                <h3 className="font-bold text-sm text-[#1B365D]">一、本季全社劳力排工分配</h3>
+                <h3 className="font-bold text-sm text-[#1B365D]">一、本季全社排工（十<TermTooltip term="工分"/>折一<TermTooltip term="劳动日"/>）</h3>
                 <span
                   className={`text-xs font-mono font-bold ${
                     totalRatio === 100 ? 'text-[#2F6846]' : 'text-[#B92B27]'
@@ -192,7 +197,7 @@ export const AssemblyModal: React.FC = () => {
                 hint="甘蔗油桐八角换现款"
               />
               <SliderRow
-                label="机动工留备（抢险救急）"
+                label={<><TermTooltip term="机动工"/>留备（抢险救急）</>}
                 value={plan.reservePoolRatio}
                 min={0}
                 max={15}
@@ -342,7 +347,7 @@ export const AssemblyModal: React.FC = () => {
               </div>
 
               <div className="space-y-2">
-                <div className="font-bold text-[#1B365D]">四、各队主作与平价返销粮</div>
+                <div className="font-bold text-[#1B365D]">四、各队主作与<TermTooltip term="平价返销粮"/></div>
                 <div className="space-y-1.5">
                   {(['team2_slope', 'team3_terrace', 'team4_forestry'] as const).map((tid) => (
                     <div key={tid} className="flex items-center justify-between gap-2">
@@ -550,9 +555,9 @@ export const AssemblyModal: React.FC = () => {
                 >
                   <div className="flex items-start gap-2.5">
                     <div className="comic-portrait-frame w-12 h-14 rounded-sm border border-[#7A5934] overflow-hidden shrink-0">
-                      <img
-                        src={fac.portrait}
-                        alt={fac.representativeName}
+                      <CharacterArt
+                        fallback={fac.portrait}
+                        name={fac.representativeName}
                         className="pixel-art w-full h-full object-contain"
                       />
                     </div>
@@ -669,7 +674,7 @@ export const AssemblyModal: React.FC = () => {
 };
 
 const SliderRow: React.FC<{
-  label: string;
+  label: React.ReactNode;
   value: number;
   min: number;
   max: number;

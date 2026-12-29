@@ -74,7 +74,7 @@ export const ACT5_TRANSITION_PREAMBLE: {
     {
       speakerName: '覃德全',
       speakerRole: '红旗生产大队老会计（即将退账）',
-      portrait: '/assets/portraits/qin_dequan.png',
+      portrait: '/assets/portraits/qin_dequan_elder.png',
       quote:
         '“五七年你接手那天，社里只有泥砖漏仓、八十头牛、两千六百块现钱。如今二十六年七本账全在架上码着，每一块石堰、每一台机子都有原始凭单。分与留都是历史，只求咱们封账这一天，一分不糊涂、一笔不留冤债。”',
     },
@@ -96,7 +96,7 @@ export const ACT5_CUT1_LAND_SPLIT = {
     {
       speakerName: '梁福生',
       speakerRole: '红旗生产大队大队长',
-      portrait: '/assets/portraits/liang_fusheng.png',
+      portrait: '/assets/portraits/liang_fusheng_elder.png',
       quote:
         '“老莫，你看河谷那片六百亩好田，五八年到七六年咱们硬把一百多条曲里拐弯的田埂拉直连成了大块。今天一户划成三四条，往后各家照料自家禾苗准比从前细心十倍，可大机子再想一口气犁穿整个河谷，怕是不容易了。”',
     },
@@ -134,7 +134,7 @@ export const ACT5_CUT2_FACTORY_DISPOSAL: {
     {
       speakerName: '陈文静',
       speakerRole: '红旗大队农机修配厂技术骨干',
-      portrait: '/assets/portraits/chen_zhiqing.png',
+      portrait: '/assets/portraits/chen_zhiqing_mature.png',
       quote:
         '“莫支书，车间里那台车床和电焊机，是六九年我们跟本地十来个青年一肩一担抬进山坳、靠修锄头打零件一点一点换回来的。卖掉分到每户头上不过几十块钱，一转眼就花光了；可要承包给个人，账目不公开、大修谁掏钱，白纸黑字若写不死，不出三年工厂名在实亡！”',
     },
@@ -209,14 +209,14 @@ export const ACT5_CUT3_WELFARE_DIRECTIVES: {
     {
       speakerName: '莫秀英',
       speakerRole: '红旗大队妇女队长',
-      portrait: '/assets/portraits/mo_xiuying.png',
+      portrait: '/assets/portraits/mo_xiuying_elder.png',
       quote:
         '“这三十位五保老人里，有五七年挑土修塘闪过腰的老光棍，也有儿子早年没了的孤寡阿婆。从前合作社章程第五十三条保着他们一口热饭，如今公益金清了零，白纸黑字不把送粮照护落到人头上，这个冬天他们怎么熬？”',
     },
     {
       speakerName: '黄阿满',
       speakerRole: '红旗大队老贫农代表',
-      portrait: '/assets/portraits/huang_aman.png',
+      portrait: '/assets/portraits/huang_aman_elder.png',
       quote:
         '“还有咱们那条青石干渠和梁春莲守了二十年的卫生室！渠不清淤，不出三年尾田就得断水；卫生室关了门，夜里娃儿发高烧、产妇难产，大黑天往哪儿抬担架？”',
     },
@@ -314,28 +314,28 @@ export const ACT5_CUT4_FINAL_ASSEMBLY: {
     {
       speakerName: '韦树根',
       speakerRole: '一队强劳力户代表',
-      portrait: '/assets/portraits/liang_fusheng.png',
+      portrait: '/assets/portraits/wei_shugen.png',
       quote:
         '“莫支书，大伙儿一块干了二十六年，谁偷过懒谁流过汗咱心里都有数！我家五个全劳力，从前天天早起半个时辰下地，到头来分红还得等大队拉平。如今包干到户，交够国家的、留足集体的，剩下全是自家饭锅里的！我不是不顾大伙儿，柴油价贵、水渠要修我都认摊钱——可地，我要彻底包回自家手上自己干！”',
     },
     {
       speakerName: '黄阿满',
       speakerRole: '老贫农代表（年逾八旬，代弱劳力户与五保老人发言）',
-      portrait: '/assets/portraits/huang_aman.png',
+      portrait: '/assets/portraits/huang_aman_elder.png',
       quote:
         '“树根说得实在，壮劳力想多挣口干饭不犯法。可我老汉活过五七年、熬过六零年，只问大伙儿一句掏心窝子的话：全村九十户老弱病残、三十位无儿无女的五保老人，往后农忙雇不起牛、生了大病借不着钱、连挑一担水都直不起腰，彻底拆散了各顾各，谁去推开他们那扇漏风的门？”',
     },
     {
       speakerName: '莫秀英',
       speakerRole: '妇女代表（二队渠尾农户）',
-      portrait: '/assets/portraits/mo_xiuying.png',
+      portrait: '/assets/portraits/mo_xiuying_elder.png',
       quote:
         '“田可以分到各户种，我没意见！可二队渠尾几百亩田靠的是大家伙一起清渠轮灌，全村一百五十个姐妹靠的是那座电碾磨房才腾出手带娃认字。要是连水利、电碾和村里这口公锅底子全拆个精光，明儿个放水打架、夜里重新推石磨，受苦最深的还是咱们女人和娃儿！”',
     },
     {
       speakerName: '陈文静',
       speakerRole: '当年下乡知青 · 农中教员兼修配厂骨干',
-      portrait: '/assets/portraits/chen_zhiqing.png',
+      portrait: '/assets/portraits/chen_zhiqing_mature.png',
       quote:
         '“六八年冬天我背着一本算术书走进红旗村，如今整整十五年，我的家早就扎在这儿了。农中带出来的几十个孩子会画图、会修机、会记复式账——如果把厂子和机耕班留住，实行统分结合，山里的年轻人不用背井离乡也能靠手艺养家；要是今天把厂卖散了，不出几年，这些识字的娃怕是要全走出大山去谋生了。”',
     },
@@ -349,7 +349,7 @@ export const ACT5_CUT4_FINAL_ASSEMBLY: {
     {
       speakerName: '莫有成',
       speakerRole: '红旗生产大队党支部书记',
-      portrait: '/assets/portraits/mo_youcheng.png',
+      portrait: '/assets/portraits/mo_youcheng_elder.png',
       quote:
         '（环视晒谷场上四百八十户熟悉的面孔，声音低沉而清亮）“乡亲们，从一九五七年白露推开社部木门，到今天一九八三年春，咱们一起扛过荒年、算过七本账、砌过青石渠、办过夜校和修配厂。今天这最后一票，谁的赞成、谁的异议，咱们一字不落全记进《大会异议与复议簿》，连同《田亩簿》《机厂账》《暮冬三单》一起封存交班。来吧，为红旗村往后的路，举手表决！”',
     },
