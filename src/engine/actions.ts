@@ -1,10 +1,10 @@
 import type {GameState, CanteenPolicy, YieldReportMode, QuotaPatchId, DazhaiReviewCycle, MassVerdictCase, TransitionDisposalState as Disposal} from './types'
-import {SUPPLY_CATALOG, archive, getSolarTerm} from '../data'
+import {SUPPLY_CATALOG, archive, buildFinalAssemblySpecialEvent, getSolarTerm} from '../data'
 import {assertBalances,buyGrain,receiveCash,spendGeneralCash,checkFailure} from './accounting'
 import {clamp,round} from './agronomy'
 
 function operating(s:GameState){
-  return s.act<5 && ['assembly','season_running','season_summary','autumn_ledger'].includes(s.phase)
+  return s.year<1983 && ['assembly','season_running','season_summary','autumn_ledger'].includes(s.phase)
 }
 function done(s:GameState,text:string){
   assertBalances(s.accounts)
@@ -43,10 +43,25 @@ export function purchaseSupplyItem(state:GameState,itemId:string){
     a.fixedAssetsYuan=round(a.fixedAssetsYuan+cost)
     a.fixedFundYuan=round(a.fixedFundYuan+cost)
     s.industrialBookValue+=cost
-    if(tractor)m.handTractors++
+    if(id==='medium_tractor')m.mediumTractors++
+    else if(tractor)m.handTractors++
+    else if(id==='electric_pump')m.electricPumps++
     else if(id.endsWith('pump'))m.dieselPumps++
     else if(id==='thresher')m.threshers++
     else {m.electricMill=true;s.population.waterMillFreedWomen=150}
+  }else if(id==='bulk_fertilizer_cement'){
+    const cementCost=180, fertCost=round(cost-cementCost)
+    if(a.publicAccumulationYuan<cementCost||round(a.productionFeeFundYuan+a.pendingDistributionCashYuan)<fertCost)return state
+    a.cashYuan=round(a.cashYuan-cementCost)
+    a.publicAccumulationYuan=round(a.publicAccumulationYuan-cementCost)
+    a.inventoryValueYuan=round(a.inventoryValueYuan+cementCost)
+    a.incomeDistributionYuan=round(a.incomeDistributionYuan+cementCost)
+    if(spendGeneralCash(a,fertCost,true)!==fertCost)return state
+    m.cementStockTons++
+    s.cementBookValue+=cementCost
+    m.fertilizerStockTons+=5
+    s.fertilizerBookValue+=fertCost
+    s.materialBookValue+=cost
   }else{
     if(cement){
       if(a.publicAccumulationYuan<cost)return state
@@ -183,8 +198,9 @@ export function executeAct5Cut1LandSplit(state:GameState){
   if(state.phase!=='act5_disposal'||state.disposalAct5.landSplitSigned)return state
   const s=structuredClone(state)
   s.disposalAct5.landSplitSigned=true
-  s.storyFlags.tractors_withdrawn=true
-  return done(s,'肥瘦远近搭配，分田簿逐户按了手印。机车退回场院。')
+  const hasTractors=(s.machinery.handTractors+(s.machinery.mediumTractors??0))>0
+  if(hasTractors)s.storyFlags.tractors_withdrawn=true
+  return done(s,hasTractors?'肥瘦远近搭配，分田簿逐户按了手印。机车退回场院。':'肥瘦远近搭配，分田簿逐户按了手印。')
 }
 export function executeAct5Cut2FactoryDisposal(state:GameState,choice:NonNullable<Disposal['factoryDisposalChoice']>){
   if(state.phase!=='act5_disposal'||!state.disposalAct5.landSplitSigned||state.disposalAct5.factoryDisposalChoice||
@@ -194,6 +210,9 @@ export function executeAct5Cut2FactoryDisposal(state:GameState,choice:NonNullabl
   if(choice==='contract_director'&&!n.level)return state
   d.factoryDisposalChoice=choice
   if(choice==='sell_divide'){
+    d.soldIndustryLevel=n.level
+    d.soldHadTractors=(s.machinery.handTractors+(s.machinery.mediumTractors??0))>0
+    d.soldHadElectricMill=Boolean(s.machinery.electricMill)
     const book=s.industrialBookValue,proceeds=round(book*.55)
     a.fixedAssetsYuan=round(a.fixedAssetsYuan-book)
     a.fixedFundYuan=round(a.fixedFundYuan-book)
@@ -203,12 +222,21 @@ export function executeAct5Cut2FactoryDisposal(state:GameState,choice:NonNullabl
     d.distributedYuan=proceeds
     s.industrialBookValue=0
     Object.assign(n,{level:0,name:'村西溪水口',underConstruction:false,constructionTargetLevel:null,constructionProgress:0,constructionRequired:0,constructionCashSpent:0})
-    Object.assign(s.machinery,{handTractors:0,threshers:0,dieselPumps:0,electricMill:false})
+    Object.assign(s.machinery,{handTractors:0,mediumTractors:0,threshers:0,dieselPumps:0,electricPumps:0,electricMill:false})
     s.population.waterMillFreedWomen=0
   }
   return done(s,choice==='sell_divide'?'变卖款按股分清，共计'+d.distributedYuan+'元。':'厂房、机具逐件登记，交接双方签字。')
 }
 export type Directives={ [K in keyof Disposal['welfareDirectives']]:NonNullable<Disposal['welfareDirectives'][K]> }
+export function openFinalAssemblyScene(state:GameState){
+  if(state.phase!=='act5_disposal'||!state.disposalAct5.welfareShutdownSigned.reservoirDredging||state.disposalAct5.finalAssemblyCompleted)return state
+  const s=structuredClone(state)
+  s.activeEvent=buildFinalAssemblySpecialEvent(s)
+  s.phase='event_modal'
+  s.timeOfDay='dusk'
+  s.speed=0
+  return s
+}
 export function executeAct5Cut3WelfareDirectives(state:GameState,w:Directives){
   if(state.phase!=='act5_disposal'||!state.disposalAct5.factoryDisposalChoice||state.disposalAct5.welfareShutdownSigned.fiveGuarantee||
     !['household_levy','stop_support'].includes(w.fiveGuarantee)||!['dissolve','private_clinic'].includes(w.medicalStation)||
@@ -219,15 +247,21 @@ export function executeAct5Cut3WelfareDirectives(state:GameState,w:Directives){
   const amount=a.publicWelfareYuan
   a.cashYuan=round(a.cashYuan-amount)
   a.publicWelfareYuan=0
+  s.activeEvent=buildFinalAssemblySpecialEvent(s)
+  s.phase='event_modal'
+  s.timeOfDay='dusk'
+  s.speed=0
   return done(s,'公益金余款'+amount+'元拨付医药与供养费，三份请示交各队留存。')
 }
 export function executeAct5Cut4FinalAssembly(state:GameState,vote:NonNullable<Disposal['finalAssemblyVote']>){
-  if(state.phase!=='act5_disposal'||!state.disposalAct5.welfareShutdownSigned.reservoirDredging||
+  const validPhase=state.phase==='act5_disposal'||state.phase==='final_assembly_scene'||
+    (state.phase==='event_modal'&&state.activeEvent?.id==='v13_final_1983_mass_assembly')
+  if(!validPhase||state.disposalAct5.finalAssemblyCompleted||!state.disposalAct5.welfareShutdownSigned.reservoirDredging||
     !['split_household','unified_collective'].includes(vote))return state
   const s=structuredClone(state),d=s.disposalAct5,n=s.nodes,w=d.welfareDirectives,m=s.machinery
   const score=(x:number)=>Math.round(clamp(x))
   const landAndWater=score([n.water_reservoir,n.water_canal,n.team3_terrace].reduce((v,f)=>v+f.level*f.durability/9,0)*(w.reservoirDredging==='water_fee'?1:.45))
-  const industryAndMachinery=score(n.slot_industry.level*22+m.handTractors*12+m.dieselPumps*5+m.threshers*4+Number(m.electricMill)*8)
+  const industryAndMachinery=score(n.slot_industry.level*22+m.handTractors*12+(m.mediumTractors??0)*18+m.dieselPumps*5+(m.electricPumps??0)*6+m.threshers*4+Number(m.electricMill)*8)
   const educationAndHealth=score(s.population.literacyRate*.4+n.slot_education.level*10+n.slot_medical.level*(w.medicalStation==='private_clinic'?10:4))
   const cohesionAndTrust=score(s.trust*.7+s.morale*.3-s.accounts.auditRiskScore*.3-(w.fiveGuarantee==='stop_support'?20:0))
   d.legacyDimensions={landAndWater,industryAndMachinery,educationAndHealth,cohesionAndTrust}
@@ -239,8 +273,12 @@ export function executeAct5Cut4FinalAssembly(state:GameState,vote:NonNullable<Di
   const [title,story]=archive[d.endingId]
   d.endingHeadline=title
   d.endingChronicle=[story,w.reservoirDredging==='water_fee'?'各户按水费单轮流清渠。':'清淤名册无人续写。',
-    '留村机具还有手扶拖拉机'+m.handTractors+'台。','封账时识字率为'+round(s.population.literacyRate)+'%，'+(w.medicalStation==='private_clinic'?'医生接下了诊所。':'医疗室交回钥匙。'),
+    '留村机具还有手扶拖拉机'+m.handTractors+'台'+(m.mediumTractors?'、中型拖拉机'+m.mediumTractors+'台':'')+(m.electricPumps?'、电动水泵'+m.electricPumps+'台':'')+'。',
+    '封账时识字率为'+round(s.population.literacyRate)+'%，'+(w.medicalStation==='private_clinic'?'医生接下了诊所。':'医疗室交回钥匙。'),
     w.fiveGuarantee==='household_levy'?'三十位老人的供养粮逐户摊派。':'三十位老人的供养单停签了。']
+  s.activeEvent=null
+  s.timeOfDay='day'
+  s.speed=0
   s.phase='final_archive'
   return done(s,title)
 }

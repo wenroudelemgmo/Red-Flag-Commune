@@ -49,7 +49,7 @@ export function approveAssemblyPlan(state:GameState,plan:SeasonalLaborPlan,force
   if(state.act===1&&['quota','dazhai'].includes(plan.laborSystem))return state
   if(state.phase!=='assembly'||(!forceOverride&&!evaluateAssemblyPreview(state,plan).canPassLegally)) return state
   const s=structuredClone(state),a=s.accounts,p=normalized(plan)
-  if(s.act===5)p.activeProjectNodeId=null
+  if(s.year>=1983)p.activeProjectNodeId=null
   // 秋决后另开生产年度。上年日分值、未付款项、固定基金原数留存。
   if(s.season==='winter'&&s.lastAutumnReport){
     beginProductionYear(s)

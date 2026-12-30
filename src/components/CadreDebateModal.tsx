@@ -367,7 +367,7 @@ export function CadreDebateModal() {
     {flash && <div key={flash.nonce} className={'debate-flash ' + flash.tone} aria-hidden="true">
       <div className="impact-rays"/>
       <div className="impact-band">
-        <CharacterArt name="莫有成" mood={game.year < 1966 ? 'slam' : undefined} fallback="/assets/portraits/mo_youcheng.png"/>
+        <CharacterArt name="莫有成" mood="slam" fallback="/assets/portraits/mo_youcheng.png"/>
         <b>{flash.text}</b>
       </div>
       <div className="impact-ring"/>

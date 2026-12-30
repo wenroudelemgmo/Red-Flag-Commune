@@ -1,20 +1,14 @@
 import type { GameState, MapNodeId } from '../engine/types';
 import type { Sizes } from './isoSprites';
-export const WORLD_W = 3600,
-  WORLD_H = 2200;
+export const WORLD_W = 4200, WORLD_H = 2600;
 export type XY = [number, number];
 export const NODE_ANCHORS: Record<MapNodeId, XY> = {
-  hq_granary: [1800, 1110],
-  water_reservoir: [555, 532],
-  water_canal: [1100, Math.round(canal(1100))],
-  team1_valley: [1430, 1965],
-  team2_slope: [420, 1060],
-  team3_terrace: [3180, 690],
-  team4_forestry: [3290, 1200],
-  slot_education: [831, 1160],
-  slot_medical: [2820, 1180],
-  slot_industry: [813, 1496],
-  slot_militia: [2874, 1490],
+  hq_granary: [1800, 1005], water_reservoir: [555, 532],
+  water_canal: [970, Math.round(canal(970))],
+  team1_valley: [800, 2240], team2_slope: [390, 1160],
+  team3_terrace: [3500, 700], team4_forestry: [3870, 1380],
+  slot_education: [790, 1185], slot_medical: [3092, 1265],
+  slot_industry: [792, 1640], slot_militia: [3110, 1620],
 };
 export const slots: Partial<Record<MapNodeId, string>> = {
   hq_granary: 'hq_granary',
@@ -28,7 +22,7 @@ export function isNodeVisibleOnMap(g: GameState, id: MapNodeId) {
   const n = g.nodes[id];
   return !id.startsWith('slot_') || n.level > 0 || n.underConstruction;
 }
-export type ObjectAt = { x: number; y: number; key: string; id?: MapNodeId };
+export type ObjectAt = { x: number; y: number; key: string; id?: MapNodeId; scale?: number };
 export function buildings(g: GameState) {
   const list: ObjectAt[] = [];
   for (const id of Object.keys(slots) as MapNodeId[]) {
@@ -50,41 +44,108 @@ export function bounds(a: ObjectAt, s: Sizes, cols = 1) {
     l = Math.round(a.x - w / 2);
   return { l, r: l + w, t: a.y - height, b: a.y };
 }
-export const bridge = { key: 'bridge_ramps_v6', x: 1800, y: 1806 };
+export const bridge = { key: 'bridge_wide_v13', x: 1800, y: 1992 };
+export const pierFoam: XY[] = [[1778,1930],[1900,1927]];
 export const river = (x: number) =>
-  1720 + 50 * Math.tanh((x - 1800) / 68) + 22 * Math.sin((x - 1800) / 145) + 14 * Math.sin((x - 1800) / 91);
+  1880 + 50 * Math.tanh((x - 1800) / 68) + 22 * Math.sin((x - 1800) / 145) + 14 * Math.sin((x - 1800) / 91);
 export const half = (x: number) => 78 + 9 * (1 - Math.cos((x - 1800) / 153));
 export const north = (x: number) => river(x) - half(x),
   south = (x: number) => river(x) + half(x);
-export const shed = { key: 'cattle_shed_v7', x: 2410, y: 1620 };
-export const meadow = { left: 2080, right: 2295, top: 1550, bottom: 1640 };
+export const shed = { key: 'cattle_shed_v7', x: 2410, y: 1780 };
+export const pigsty = { key: 'pigsty_pen_v12', x: 2816, y: 1838 };
+export const meadow = { left: 2080, right: 2295, top: 1710, bottom: 1800 };
 // 240x170, bottom-centre anchor. Both open beds run two pixels east per pixel south.
 export const basin = { key: 'canal_distribution_basin_v7', x: 2490, y: 452 };
 export const basinPoint = (x: number, y: number): XY => [basin.x - 120 + x, basin.y - 170 + y];
 export const inlet = basinPoint(14, 23);
 export const basinOutflow: XY[] = [basinPoint(224, 155), basinPoint(280, 183)];
-export const square: XY[] = [[1500,1140],[1570,1090],[2030,1090],[2100,1140],
-  [2100,1340],[2020,1390],[1580,1390],[1500,1340],[1500,1140]];
-export const DRYING_MATS = [1150,1260].flatMap(y => [1540,1660,1840,1960].map(x => ({x,y,w:100,h:38})));
-export const RIVERBANK_FESTIVAL = { left: 1955, right: 2280, top: 1562, bottom: 1642 };
+export const square: XY[] = [[1416,1065],[1456,1025],[2144,1025],[2184,1065],
+  [2184,1415],[2144,1440],[1456,1440],[1416,1415],[1416,1065]];
+export const DRYING_MATS = [1120,1180,1306,1366].flatMap((y,r) =>
+  [1456,1626,1826,1990].map((x,c) => ({x,y,w:148,h:58,frame:(3*r+c)%4})));
+export const COVERED_MATS = [1177,1239].flatMap((y,r) =>
+  [1534,1704,1898,2068].map((x,c)=>({x,y,frame:(3*r+c)%4})));
+const southMats=DRYING_MATS.filter(m=>m.y>1290);
+export function activeMats(g:GameState){
+  return yardMode(g)!=='dry' ? [] : eraFlags(g).assembly ? southMats : DRYING_MATS;
+}
+export const RIVERBANK_FESTIVAL = { left:1955, right:2280, top:1722, bottom:1802 };
+export const PIGSTY_ZONE = { left:2656, right:2976, top:1669, bottom:1838 };
+// Inner open dirt courtyard polygon of pigsty_pen_v12 (strictly inside walls, clear of shed & built-in stone trough).
+export const PIGSTY_PEN_POLYGON: readonly XY[] = [
+  [2734, 1760],
+  [2862, 1770],
+  [2846, 1800],
+  [2718, 1776],
+];
+export function pigPenPoint(u: number, v: number): XY {
+  const [p0, p1, p2, p3] = PIGSTY_PEN_POLYGON;
+  const tx0 = p0[0] + (p1[0] - p0[0]) * u;
+  const ty0 = p0[1] + (p1[1] - p0[1]) * u;
+  const tx1 = p3[0] + (p2[0] - p3[0]) * u;
+  const ty1 = p3[1] + (p2[1] - p3[1]) * u;
+  return [tx0 + (tx1 - tx0) * v, ty0 + (ty1 - ty0) * v];
+}
+export function pointInPigstyPen(x: number, y: number, pad = 0) {
+  const pts = PIGSTY_PEN_POLYGON;
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, ay] = pts[i];
+    const [bx, by] = pts[(i + 1) % pts.length];
+    const ex = bx - ax, ey = by - ay;
+    const len = Math.hypot(ex, ey) || 1;
+    // Clockwise in screen coords (+Y down): interior lies to the right (cross >= 0).
+    const signedDist = (ex * (y - ay) - ey * (x - ax)) / len;
+    if (signedDist < -pad) return false;
+  }
+  return true;
+}
+// Curated rain puddles on dirt roads, plaza margins, and yard aprons (clear of water, buildings, drying mats, fields).
+export const RAIN_PUDDLES: readonly { x: number; y: number; rx: number; ry: number }[] = [
+  { x: 1530, y: 1282, rx: 24, ry: 9 },
+  { x: 2090, y: 1280, rx: 22, ry: 8 },
+  { x: 1620, y: 1286, rx: 25, ry: 9 },
+  { x: 1965, y: 1284, rx: 24, ry: 9 },
+  { x: 1801, y: 1380, rx: 10, ry: 7 },
+  { x: 1801, y: 1198, rx: 10, ry: 7 },
+  { x: 960, y: 1282, rx: 22, ry: 8 },
+  { x: 1190, y: 1282, rx: 20, ry: 8 },
+  { x: 2350, y: 1282, rx: 22, ry: 8 },
+  { x: 2880, y: 1282, rx: 23, ry: 8 },
+  { x: 1225, y: 892, rx: 20, ry: 7 },
+  { x: 2365, y: 862, rx: 21, ry: 7 },
+  { x: 3060, y: 872, rx: 20, ry: 7 },
+  { x: 642, y: 1666, rx: 22, ry: 8 },
+  { x: 1924, y: 1696, rx: 24, ry: 9 },
+  { x: 1694, y: 2185, rx: 22, ry: 8 },
+];
+export const ARCHES: XY[] = [[1326,574],[1474,648]];
 export function eraFlags(g: GameState) {
   const { political: p, activeFestival: af } = g;
-  const step = g.solarTermIndex % 6;
+  const memorialScene = g.phase === 'mourning_scene' || Boolean(g.activeMourning);
   const cultural = g.year >= 1966 && g.year <= 1976;
-  const mourning = g.year === 1976 && g.season === 'autumn' && (p?.halfMastMourning ?? (step >= 2 && step <= 4));
-  const assembly = cultural && !mourning && (p?.struggleStageActive ?? ((g.year === 1966 && g.season === 'autumn') || (g.year === 1967 && g.season === 'spring')));
-  const festival = mourning ? undefined : af?.type;
+  const mourning = memorialScene || (g.year === 1976 && g.season === 'autumn' &&
+    Boolean(p ? p.halfMastMourning : g.storyFlags?.mao_passing_1976_announced && !g.storyFlags?.mao_memorial_1976_completed));
+  const nightDebate = !mourning && g.phase === 'event_modal' && Boolean(g.activeEvent?.id.startsWith('v12_mass_') || g.activeEvent?.id.startsWith('v13_mass_'));
+  const finalAssembly = !mourning && ((g.phase==='event_modal' && g.activeEvent?.id==='v13_final_1983_mass_assembly') || (g.phase as string)==='final_assembly_scene');
+  const assembly = cultural && !mourning && !nightDebate && (p?.struggleStageActive ?? ((g.year === 1966 && g.season === 'autumn') || (g.year === 1967 && g.season === 'spring')));
+  const festival = mourning || nightDebate || finalAssembly ? undefined : af?.type;
   const festivalVenue = festival ? (af?.venue ?? (festival === 'august_first' ? 'riverbank' : 'square')) : undefined;
   const festivalEventId = festival ? af?.eventId : undefined;
   const famineQuiet = Boolean(festival && (af?.famineQuiet || festivalEventId === 'v7_fest_1961_famine_spring_festival'));
   const herderRelieved = Boolean(festival && af?.herderRelievedByCadre);
-  return { mourning, assembly, festival, festivalVenue, festivalEventId, famineQuiet, herderRelieved,
-    gathering: Boolean(mourning || assembly || festival),
+  return { mourning, memorialScene, assembly, festival, festivalVenue, festivalEventId, famineQuiet, herderRelieved,
+    nightDebate, finalAssembly, gathering: Boolean(mourning || assembly || festival || nightDebate || finalAssembly),
     posters: cultural && !mourning && (p?.bigCharacterPosters ?? true),
     guards: cultural && !mourning && (p?.redGuardPresence ?? (g.year <= 1968)) };
 }
-export function pointInDryingMat(x: number, y: number, pad = 6) {
-  return DRYING_MATS.some(m => x >= m.x - pad && x <= m.x + m.w + pad &&
+export function yardMode(g:GameState){
+  const f=eraFlags(g);
+  if(g.season!=='autumn'||f.mourning||f.festival||f.nightDebate||f.finalAssembly) return 'empty';
+  if(g.weatherState==='monsoon_rain'||g.weatherState==='typhoon_gust') return f.assembly?'empty':'covered';
+  return 'dry';
+}
+export function pointInDryingMat(x: number, y: number, pad = 6, mats=DRYING_MATS) {
+  return mats.some(m => x >= m.x - pad && x <= m.x + m.w + pad &&
     y >= m.y - pad && y <= m.y + m.h + pad);
 }
 export const lake = (x: number): XY => {
@@ -107,10 +168,18 @@ export function channel(x: number, level: number) {
     return canal(2000) + (inlet[1] - 18 - canal(2000)) * u*u*(3-2*u)
       + (end-2000) * u*(1-u) * (.15*(1-u) - .5*u);
   }
-  if (level < 3 || x < 1080 || x > 1800) return canal(x);
-  if (x < 1250) return canal(1080) + ((435 - canal(1080)) * (x - 1080)) / 170;
-  if (x <= 1554) return 435 + ((x - 1250) * 73) / 152;
-  return 581 + ((canal(1800) - 581) * (x - 1554)) / 246;
+  if (level < 3 || x < 980 || x > 1860) return canal(x);
+  const tangent = (u:number) => 13/119*Math.cos((u-520)/119) + (u<1050 ? -60/530 : .045);
+  function reach(a:number,b:number,start:number,end:number,m:number,n:number) {
+    const u=(x-a)/(b-a);
+    return start+(end-start)*u*u*(3-2*u)+(b-a)*u*(1-u)*(m*(1-u)-n*u);
+  }
+  if (x < 1250) return reach(980,1250,canal(980),435,tangent(980),.5);
+  // Blend the measured mouth offsets underneath the stonework only.
+  if (x <= 1258) return 435+(x-1250)*.5;
+  if (x < 1546) return reach(1258,1546,439,581,.5,.5);
+  if (x <= 1574) return 581+(x-1546)*.5;
+  return reach(1574,1860,595,canal(1860),.5,tangent(1860));
 }
 export const stream = (y: number) => {
   const u = Math.min(1, Math.max(0, (y - 585) / 202));
@@ -160,48 +229,52 @@ function strip(
   });
 }
 
-for (let i = 0; i < 7; i++)
-  strip(
-    'team3_terrace',
-    2640 + i * 69,
-    3500 - i * 5,
-    (x) => 474 + i * 69 + 22 * Math.sin(x / 87) + 13 * Math.sin(x / 45),
-    44,
-  );
-for (let i = 0; i < 4; i++)
-  strip(
-    'team2_slope',
-    165 + i * 21,
-    575 + i * 12,
-    (x) => 890 + i * 132 + 0.11 * (x - 300) + 22 * Math.sin(x / 81 + i * 0.39),
-    103,
-  );
-for (let i = 0; i < 3; i++)
-  strip(
-    'team4_forestry',
-    3060 + i * 13,
-    3545 - i * 11,
-    (x) => 1030 + i * 166 + 29 * Math.sin(x / 95 + i * 0.25),
-    118,
-  );
-for (const [l, r] of [
-  [33, 1550],
-  [1850, 3570],
-])
-  for (let i = 0; i < 3; i++)
-    strip(
-      'team1_valley',
-      l + i * 13,
-      r - i * 10,
-      (x) => south(x) + 32 + ((2155 - south(x)) * (i + 0.5)) / 3 + 5 * Math.sin(x / 68 + i),
-      (x) => (2155 - south(x)) / 3 - 22,
-    );
+// Adjacent benches share one contour. The difference between rims includes the riser.
+function benches(id:MapNodeId, limits:XY[], rim:(x:number,i:number)=>number, wall:number) {
+  limits.forEach(([left,right],i)=>fields.push({id,left,right,edges(x){
+    return [Math.round(rim(x,i)), Math.round(rim(x,i+1))-wall];
+  }}));
+}
+const heights=[0,54,113,179,250,324,397,465,528];
+benches('team3_terrace',[[2630,4138],[2698,4120],[2980,4098],[3058,4135],
+  [3080,4110],[3120,4124],[3400,4088],[3440,4054]],(x,i)=>{
+  const u=(x-3580)/940;
+  return 412+heights[i]+(43+3*i)*u*u+13*Math.sin(x/146+i*.21)+6*Math.cos(x/74-i*.24);
+},24);
+benches('team2_slope',[[159,555],[172,566],[164,562],[186,552],[198,565]],
+  (x,i)=>861+i*124+.095*(x-330)+14*Math.cos(x/92+i*.41)+.00034*(x-365)**2,24);
+for(const [l,r,y,d] of [[4014,4140,1072,80],[4012,4155,1196,72],[3750,4000,1372,91],[3830,4110,1540,109]])
+  strip('team4_forestry',l,r,x=>y+16*Math.sin((x-l)/86)+.00035*(x-l-156)**2,d);
+for (const [l,r] of [[35,1470],[2010,4165]])
+  for (let i=0;i<5;i++)
+    strip('team1_valley',l+i*10,r-i*8,
+      // Keep the same southern boundary while leaving a planted levee above the first paddy.
+      x=>south(x)+84+(2476-south(x))*(i+.5)/5+5*Math.sin(x/68+i),
+      x=>(2476-south(x))/5-22);
+// Access paths skirt the exposed end of each riser. The first bench is entered east of the intake.
+export function terraceAccess(j:number):XY[]{
+  const path:XY[]=[[3035,725]];
+  function landing(i:number):XY{
+    const f=fields[i],x=i===0?2674:f.left-12,[a,b]=f.edges(x);
+    return [x,(a+b)/2];
+  }
+  if(j<4) for(let i=4;i>j;i--){
+    const [sx,sy]=landing(i), [tx,ty]=landing(i-1);
+    path.push([sx,sy],[sx,(sy+ty)/2],[tx,(sy+ty)/2]);
+  }
+  else for(let i=4;i<j;i++){
+    const [sx,sy]=landing(i),[tx,ty]=landing(i+1);
+    path.push([sx,sy],[sx,ty],[tx,ty]);
+  }
+  path.push(landing(j));
+  return path;
+}
 export function plowing(g: GameState) {
   const rows = new Set<Field>();
   if (g.season === 'spring') {
-    if (g.livestock.oxenHealthy >= 2) rows.add(fields[15]);
-    if (g.livestock.oxenHealthy >= 3) rows.add(fields[8]);
-    if (g.industrialEra >= 3 && g.machinery.handTractors > 0 && !g.disposalAct5.landSplitSigned) rows.add(fields[18]);
+    if (g.livestock.oxenHealthy >= 2) rows.add(fields[18]);
+    if (g.livestock.oxenHealthy >= 3) rows.add(fields[9]);
+    if (g.industrialEra >= 3 && (g.machinery.handTractors + (g.machinery.mediumTractors ?? 0)) > 0 && !g.disposalAct5.landSplitSigned) rows.add(fields[23]);
   }
   return rows;
 }
@@ -267,15 +340,15 @@ const entrances: Record<string, XY> = {
   house_creek_timber_v11: [-70,-28],
 };
 const layouts: [string, number, number][] = [
-  ['brick_v5', 264, 1540], ['clay_v5', 780, 813],
-  ['garden_cottage_v11', 1056, 839], ['courtyard_v5', 1330, 825],
-  ['bamboo_yard_v6', 1615, 841], ['brick_porch_v6', 1925, 858],
-  ['lshape_yard_v11', 2228, 796], ['creek_timber_v11', 2502, 855],
-  ['creek_timber_v11', 1118, 1180], ['horsehead_v11', 1366, 1104],
-  ['garden_cottage_v11', 2228, 1109], ['earth_courtyard_v6', 2480, 1140],
-  ['pepper_loft_v11', 1129, 1460], ['stilt_slope_v6', 1438, 1482],
-  ['clay_v5', 1760, 1520], ['brick_v5', 2060, 1530],
-  ['timber_loft_v6', 2280, 1468], ['pepper_loft_v11', 2604, 1400],
+  ['brick_v5', 360, 1675], ['clay_v5', 770, 813],
+  ['creek_timber_v11', 1058, 839], ['courtyard_v5', 1360, 880],
+  ['bamboo_yard_v6', 2190, 835], ['brick_porch_v6', 2508, 835],
+  ['lshape_yard_v11', 2830, 864], ['garden_cottage_v11', 3530, 1215],
+  ['horsehead_v11', 1270, 1190], ['garden_cottage_v11', 2310, 1175],
+  ['earth_courtyard_v6', 2676, 1190], ['creek_timber_v11', 3825, 1225],
+  ['pepper_loft_v11', 1165, 1615], ['stilt_slope_v6', 1522, 1675],
+  ['clay_v5', 1798, 1665], ['brick_v5', 2115, 1630],
+  ['timber_loft_v6', 2760, 1580], ['pepper_loft_v11', 3525, 1600],
 ];
 export const houses = layouts.map(([style, x, y]) => ({ key: 'house_' + style, x, y }));
 export interface DoorAnchor {
@@ -309,10 +382,10 @@ function junction(row: number, x: number, y: number, id = 'lane' + row + '_' + x
 houses.forEach(({ x, y, key }, i) => {
   const [dx, dy] = entrances[key] ?? details[key],
     d = door('home' + i, 'house', x + dx, y + dy);
-  const row = i === 0 ? 2 : i < 8 ? 0 : i < 12 ? 1 : 2;
+  const row = i === 0 ? 2 : i <= 6 ? 0 : i <= 11 ? 1 : 2;
   const bend = (i===16 ? 1 : i===17 ? -1 : i % 2 ? 1 : -1) * (i>=16 ? 14 : 6 + ((i * 5) % 9));
-  const lane = junction(row, x + dx - 2*bend, i === 0 ? 1562 : row === 2 ? [1522,1518,1542,1563,1524,1530][i-12] :
-    Math.max(y+32, [891,1220][row] + Math.round(14 * Math.sin(x / 120))));
+  const lane = junction(row, x + dx - 2*bend, i===0 ? 1692 : row===2 ?
+    [1676,1692,1690,1652,1640,1660][i-12] : row===1 ? 1280 : i<=2 ? 855 : i===3 ? 892 : i===6 ? 872 : 858);
   link(d, lane, 15, [x + dx, (y + dy + ROAD_NODES[lane].y) / 2]);
 });
 for (const [id, kind, row] of [
@@ -329,54 +402,69 @@ for (const [id, kind, row] of [
       x - (kind === 'militia' ? 55 : kind === 'clinic' ? 39 : 0),
       y - (kind === 'militia' ? 20 : kind === 'clinic' ? 18 : 5),
     ),
-    junction(row, x - 18, row === 1 ? 1230 : 1540),
+    junction(row,x-18,row===1 ? 1280 : 1660),
     20,
   );
 }
-junction(1, 1800, 1223, 'square');
-junction(1, 1598, 1210, 'squareW');
-junction(1, 1773, 1208, 'speechSpot');
-junction(1, 1980, 1223, 'squareE');
-link(door('hq_granary', 'hq', 1800, 1105), 'square', 35);
-link('squareW',node('poster',1650,1132),10,[1650,1207],[1650,1198]);
-link('door_slot_education',node('schoolPoster',930,1180),13);
-junction(2, 1918, 1578, 'quay');
-for (let i = 0; i < 3; i++) {
-  junction(i, [642, 645, 655][i], [875, 1215, 1530][i], 'west' + i);
-  junction(i, i === 2 ? 3080 : 3020, [963, 1220, 1520][i], 'east' + i);
-  const row = rows[i].sort((a, b) => ROAD_NODES[a].x - ROAD_NODES[b].x);
-  for (let j = 1; j < row.length; j++) {
-    const a = ROAD_NODES[row[j - 1]],
-      b = ROAD_NODES[row[j]];
-    if (i === 1 && a.x < 2100 && b.x > 1500) link(row[j - 1], row[j], 31);
-    else if (row[j] === 'west2') link(row[j-1],row[j],18,[390,1554],[452,1525],[550,1523]);
-    else if (i===2 && a.x>2000 && b.x<2400) link(row[j-1],row[j],21,[2197,1555]);
-    else if (i===2 && a.x>2200 && b.x<2700)
-      link(row[j-1],row[j],19,[2220,1580],[2250,1638],[2566,1640],[2593,1596]);
-    else link(row[j - 1], row[j], i === 1 ? 31 : 21, [(a.x + b.x) / 2, (a.y + b.y) / 2 + 11 * Math.sin(a.x / 68)]);
+junction(0,3035,872,'terraceTurn');
+junction(1,1038,1280,'schoolLane');
+junction(1,1800,1280,'square');
+junction(1,1560,1272,'squareW');
+junction(1,2020,1280,'squareE');
+junction(1,2410,1280,'teaLane');
+link('square',node('speechSpot',1800,1216),12);
+link(door('hq_granary','hq',1688,995),'squareW',18,[1668,1010],[1436,1010],[1436,1272]);
+link('squareW',node('poster',1619,1166),10,[1619,1260],[1619,1200]);
+link('schoolLane',node('schoolPoster',1038,1245),13);
+junction(2,1920,1685,'quay');
+junction(2,2245,1510,'barnW');
+junction(2,2590,1510,'barnE');
+junction(2,2622,1640,'farmTurn');
+link('farmTurn',node('pigsty',2756,1824),15,[2614,1790],[2652,1810]);
+for (let i=0;i<3;i++) {
+  junction(i,606,[850,1280,1660][i],'west'+i);
+  junction(i,3358,[1035,1280,1660][i],'east'+i);
+  const row=rows[i].sort((a,b)=>ROAD_NODES[a].x-ROAD_NODES[b].x);
+  for (let j=1;j<row.length;j++) {
+    const prev=row[j-1], next=row[j], a=ROAD_NODES[prev], b=ROAD_NODES[next];
+    if(i===0 && a.x<1600 && b.x>2000) link(prev,next,18,[1534,892],[1534,676],[2020,676],[2020,858]);
+    else if(i===0 && a.x<1200 && b.x>1200) link(prev,next,20,[1200,892]);
+    else if(next==='west2') link(prev,next,20,[495,1692],[560,1672]);
+    else if(next==='barnW') link(prev,next,20,[2245,1652],[2245,1530]);
+    else if(prev==='barnE') link(prev,next,20,[2570,1605]);
+    else if(next==='east0') link(prev,next,18,[3180,862],[3358,862],[3358,985]);
+    else link(prev,next,i===1?31:20,[(a.x+b.x)/2,(a.y+b.y)/2+4*Math.sin(a.x/68)]);
   }
 }
-link('west0', 'west1', 21, [622, 1040]);
-link('west1', 'west2', 22, [642, 1380]);
-link('west0', node('dam', 650, 638), 19, [648, 747]);
-link('dam', node('slope', 340, 811), 16, [515, 711], [375, 774]);
-link('east0', 'east1', 18, [3037, 1000]);
-link('east1', 'east2', 18, [3077, 1300]);
-link('east0', node('terrace', 2744, 684), 18, [2780, 855], [2750, 710]);
-link('east2', node('forestry', 3598, 1480), 22, [3300, 1535]);
-link('square', node('squareS', 1800, 1298), 33);
-link('squareS', 'quay', 33, [1800, 1345], [1906, 1380], [1916, 1400]);
-link('quay', node('NE', 1920, 1659), 38, [1934, 1590]);
-link('NE', node('SW', 1680, 1781), 32, [1845, 1672], [1760, 1719]);
-link('SW', node('valley', 1690, 2010), 40, [1615, 1860]);
-link('valley', node('south', 1715, 2200), 32, [1732, 2100]);
-link('valley', node('paddyW', 1540, 1990), 17);
-link('valley', node('paddyE', 1870, 2020), 17);
-link('dam', node('canal', 1100, 548), 14, [820, 611], [976, 565]);
-link('canal', ROAD_EDGES.find(e => e.from === 'door_home2')!.to, 14, [904, 606], [904, 828], [904,875]);
-link('west1', node('slopeBank', 611, 1110), 13, [618, 1175]);
-link('east1', node('caneBank', 3068, 1190), 14);
-link('SW', node('levee', 1510, south(1510) + 24), 13, [1590, south(1590) + 32]);
+link('west0','west1',21);
+link('west1','west2',22);
+link('west0',node('dam',642,638),19);
+link('dam',node('slope',340,811),16,[515,711],[375,774]);
+link('east0','east1',18);
+link('east1','east2',18);
+link('terraceTurn',node('terrace',3035,725),18);
+link('east2',node('forestry',3598,1645),22,[3440,1680]);
+link('square',node('squareS',1800,1415),24);
+link('squareS','quay',24,[1800,1448],[1920,1460]);
+link('quay',node('NE',1928,1794),52,[1940,1748]);
+link('NE',node('SW',1619,1937),54,[1870,1824],[1740,1882],[1658,1919]);
+link('SW',node('valley',1690,2250),52,[1570,1966],[1602,2016]);
+link('valley',node('south',1715,WORLD_H),32,[1732,2420]);
+link('valley',node('paddyW',1540,2220),17);
+link('valley',node('paddyE',1870,2260),17);
+link('dam',node('canal',1100,548),14,[820,611],[976,565]);
+link('canal',ROAD_EDGES.find(e=>e.from==='door_home2')!.to,14,[892,585],[892,855]);
+link('west1',node('slopeBank',611,1110),13);
+link(ROAD_EDGES.find(e=>e.from==='door_home11')!.to,node('caneBank',3986,1250),14);
+link('caneBank',node('caneTop',3988,1060),13,[3987,1150]);
+link('caneBank',node('caneBend',3704,1374),16,[3920,1282],[3714,1306]);
+link('caneBend',node('caneLower',3708,1550),15,[3690,1448],[3716,1506]);
+link('caneLower','forestry',15,[3690,1640]);
+link('SW',node('levee',1510,south(1510)+24),13,[1590,south(1590)+32]);
+export function visibleRoad(g:GameState,e:Edge) {
+  if(e.from.startsWith('door_slot_')) return isNodeVisibleOnMap(g,e.from.slice(5) as MapNodeId);
+  return e.to!=='schoolPoster' || (eraFlags(g).posters && isNodeVisibleOnMap(g,'slot_education'));
+}
 export function roadPoints(e: Edge) {
   const a = ROAD_NODES[e.from],
     b = ROAD_NODES[e.to];

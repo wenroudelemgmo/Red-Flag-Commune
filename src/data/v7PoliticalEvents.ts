@@ -28,6 +28,7 @@ import type { TimeOfDay } from '../engine/types';
 import { getSolarTermForYearSeason } from './solarTerms';
 
 interface PoliticalEventSpec {
+  dateLabel?: string;
   id: string;
   year: number;
   season: Season;
@@ -54,6 +55,7 @@ function buildPoliticalEvent(spec: PoliticalEventSpec): GameEvent {
   const term = getSolarTermForYearSeason(spec.year, spec.season, spec.step);
   return {
     id: spec.id,
+    dateLabel: spec.dateLabel,
     title: spec.title,
     venue: spec.venue,
     timeOfDay: spec.timeOfDay,
@@ -1084,6 +1086,7 @@ export const V7_POLITICAL_EVENTS: GameEvent[] = [
   // ==================== 11. (1976, 'autumn', 2) 白露后：《九月九日，高音喇叭里的哀乐》 ====================
   buildPoliticalEvent({
     id: 'v7_pol_1976_mao_passing',
+    dateLabel: '1976年9月9日',
     year: 1976,
     season: 'autumn',
     step: 2,

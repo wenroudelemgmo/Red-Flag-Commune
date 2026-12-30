@@ -73,10 +73,49 @@ const v11 = {
     'house_garden_cottage_v11', 'house_creek_timber_v11'],
   sprites: ['villager_elder_s64'],
 };
+const v12 = {
+  animals: ['animal_pig_v12_s48'],
+  nature: [
+    'plants_variants_v12',
+    'tree_bamboo_dense_v12',
+    'tree_banana_winter_v12',
+    'tree_chinaberry_v12',
+    'tree_osmanthus_green_v12',
+    'tree_pomelo_spring_v12',
+    'tree_pomelo_summer_v12',
+    'tree_pomelo_winter_v12',
+    'tree_tung_spring_v12',
+    'tree_tung_winter_v12',
+    'tree_willow_autumn_v12',
+    'tree_willow_winter_v12',
+  ],
+  props: [
+    'bamboo_raft_boatman_v12',
+    'drying_racks_split_v12',
+    'event_plaza_props_v12',
+    'pigsty_pen_v12',
+  ],
+  sprites: [
+    'harvest_busy_v12_s64',
+    'pigkeeper_work_v12_s64',
+    'villager_auntie_s64',
+    'villager_cadre_s64',
+    'villager_grandma_s64',
+    'villager_idle_poses_v12_s64',
+    'villager_mourning_v12_s64',
+    'villager_pigkeeper_s64',
+    'villager_youngman_s64',
+  ],
+};
+const v13 = {
+  sprites: ['villager_idle_missing_v13_s64','hand_tractor_v13_s64','hand_tractor_trailer_v13_s64'],
+  props: ['bridge_wide_v13','event_plaza_props_v13','drying_mats_large_v13'],
+};
 export const manifest = [
   { ver: 'pixel_v5', pack: groups }, { ver: 'pixel_v6', pack: additions },
   { ver: 'pixel_v7', pack: v7 }, { ver: 'pixel_v8', pack: v8 },
   { ver: 'pixel_v9', pack: v9 }, { ver: 'pixel_v11', pack: v11 },
+  { ver: 'pixel_v12', pack: v12 }, { ver: 'pixel_v13', pack: v13 },
 ].flatMap(({ ver, pack }) =>
   Object.entries(pack).flatMap(([dir, keys]) =>
     keys.map((key: string) => ({ key, url: '/assets/' + ver + '/' + dir + '/' + key + '.png' })),

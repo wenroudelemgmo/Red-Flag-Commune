@@ -91,9 +91,11 @@ export function signDebateDecision(state:GameState,decisionId:DebateFinalDecisio
   s.trust=clamp(s.trust+choice.trustDelta)
   s.politicalRisk=clamp(s.politicalRisk+choice.politicalRiskDelta)
   s.harvest.statePurchaseQuotaJin=Math.round(s.harvest.statePurchaseQuotaJin*choice.quotaAdjustmentRatio)
-  s.storyFlags.fertilizer_permit=choice.bonusFertilizerPermit
-  s.storyFlags.over_quota_warning=choice.overQuotaWarning
-  s.storyFlags.resale_frozen=decisionId==='unverified_defer'
+  if(choice.bonusFertilizerPermit)s.storyFlags.fertilizer_permit=true
+  if(d.debateKey==='debate_1958_leap'||d.debateKey==='debate_1959_canteen'){
+    s.storyFlags.over_quota_warning=choice.overQuotaWarning
+    s.storyFlags.resale_frozen=decisionId==='unverified_defer'
+  }
   const p=s.machinery.permits
   s.storyFlags[d.debateKey]=true
   if(choice.bonusFertilizerPermit)p.fertilizer++
@@ -106,9 +108,29 @@ export function signDebateDecision(state:GameState,decisionId:DebateFinalDecisio
     s.speed=1
   }else if(d.debateKey==='debate_1983_contract'){
     s.storyFlags.contract_debate_consensus=decisionId==='truthful_hold'
-    s.disposalAct5.activated=true
-    s.phase='act5_disposal'
+    if(s.solarTermIndex%6<5){
+      enterTerm(s,s.solarTermIndex+1)
+      s.phase='season_running'
+      s.speed=1
+    }else{
+      s.disposalAct5.activated=true
+      s.phase='act5_disposal'
+    }
   }else{
+    const held=decisionId==='truthful_hold'
+    const outcomes:Partial<Record<typeof d.debateKey,[string,string]>>={
+      debate_1968_seven_three:['held','limited_patrol'],
+      debate_1971_lin_biao:['pragmatic','extended_meetings'],
+      debate_1976_post_gang:['pragmatic','deferred_review'],
+      debate_1979_reform_road:['steady','limited_trial'],
+    }
+    const outcome=outcomes[d.debateKey]
+    if(outcome){
+      s.storyFlags[d.debateKey+'_'+outcome[held?0:1]]=true
+      s.morale=clamp(s.morale+(held?3:-2))
+      if(d.debateKey==='debate_1971_lin_biao')s.storyFlags[held?'lin_biao_1971_pragmatic':'lin_biao_1971_empty_slogans']=true
+      if(d.debateKey==='debate_1976_post_gang'&&held)s.storyFlags.post_gang_1976_reconciled=true
+    }
     if(d.debateKey==='debate_1962_sixty')s.storyFlags.sixty_debate_settled=true
     if(d.debateKey==='debate_1966_red_guard_office'){
       const politics=s.political!

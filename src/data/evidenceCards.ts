@@ -162,6 +162,13 @@ export const datedRecords: Array<[string, number, string, EvidenceCard['category
     '致省、地、县、社、队、小队六级干部信摘抄：包产须落实、报产按实数讲真话，农忙农闲分开盘算口粮，改良农具先经试验再推广。',
   ],
   [
+    'twelve_articles',
+    19601103,
+    '1960年11月3日〈紧急指示信（十二条）〉传达摘录',
+    'policy_doc',
+    '中共中央关于农村人民公社当前政策问题的紧急指示信：坚决彻底纠正一平二调共产风，允许社员经营少量自留地与家庭副业，坚决退赔平调财物，保住社员度荒口粮。',
+  ],
+  [
     'sixty',
     19620201,
     '〈农业六十条〉修正试行本与退赔、核算下放文件辑',
@@ -246,11 +253,25 @@ export const datedRecords: Array<[string, number, string, EvidenceCard['category
     '记录跨沟石拱渡槽地基检验、拱圈试水补漏与渠首至二三队末级毛渠实测送达水量，附县办小水泥厂供料收据与冬修石方劳动积累清册。',
   ],
   [
+    'lin_biao_briefing',
+    19711024,
+    '1971年秋〈九一三事件〉县委口头传达纪要',
+    'policy_doc',
+    '按上级部署组织党内传达讨论，强调稳定农村秋收与生产队基层秩序，不因运动停工误农时、不无据牵连基层群众。',
+  ],
+  [
     'books',
     19741101,
     '红旗大队历年粮钱、农机与公积累总册',
     'ledger_stats',
     '汇集1957至1974年七本账年终总决算：原粮按14%干重实秤，现款按实收实付对账，另列农机购置折旧、代耕应收、水电修配收支及五保医疗实付明细。',
+  ],
+  [
+    'mourning_edict',
+    19760909,
+    '1976年9月9日〈告全党全军全国各族人民书〉广播抄录',
+    'policy_doc',
+    '大队广播室连夜抄录公告全文，自九月九日至十八日下半旗志哀、停止娱乐活动，化悲痛为力量照常管护晚稻与水利。',
   ],
   [
     'land',
@@ -263,7 +284,7 @@ export const datedRecords: Array<[string, number, string, EvidenceCard['category
 
 const DATED_RECORD_META: Record<
   string,
-  { holder: string; details: string[]; cannotProve: string }
+  { code?: string; holder: string; details: string[]; cannotProve: string }
 > = {
   letter: {
     holder: '红旗大队党支部书记莫有成（县委翻印转来存卷）',
@@ -275,6 +296,17 @@ const DATED_RECORD_META: Record<
     ],
     cannotProve:
       '这封信是要求基层实事求是报产、同社员商量定包产，绝不是隐匿集体粮食或做假账的授权书，更不能拿来把尚未到货的农机提前算进当年工效。',
+  },
+  twelve_articles: {
+    code: '十二条',
+    holder: '红旗大队党支部档案箱（公社连夜传达抄录）',
+    details: [
+      '1960年11月3日中共中央印发《关于农村人民公社当前政策问题的紧急指示信》（简称《十二条》），重申三级所有、队为基础。',
+      '核心纠偏：坚决彻底反对和纠正“一平二调”共产风，历年平调社员和生产队财物必须认真清理退赔。',
+      '度荒保命措施：允许社员经营少量自留地和小规模家庭副业，坚持劳逸结合，严禁瞒报浮肿病情，及时申请返销粮救济保住人命。',
+    ],
+    cannotProve:
+      '紧急指示信指明了救灾与纠偏方向，但仓里能不能撑过寒冬，仍须靠实盘粮账、返销指标和全队匀粮互助落到实处。',
   },
   sixty: {
     holder: '红旗大队党支部档案箱（附社员代表大会传达纪要）',
@@ -399,6 +431,16 @@ const DATED_RECORD_META: Record<
     cannotProve:
       '渡槽通水只是把水送过了深沟，若往后多年不安排岁修清淤补缝、或者枯季让发电抢干库水，渠尾稻田照样会在寒露前晒裂泥皮。',
   },
+  lin_biao_briefing: {
+    code: '九一三',
+    holder: '红旗大队党支部（依中央57/60/68号传达纪律归档）',
+    details: [
+      '1971年9月下旬至10月逐级口头传达九一三事件纪要，先党内、后扩大至全体社员，严格遵守组织保密纪律。',
+      '基层工作口径：稳定农村秋收与生产队基层秩序，不以脱产表态会耽误晚稻抢收，更不许无据株连普通社员与基层干部。',
+    ],
+    cannotProve:
+      '政治传达纪要只定原则界限，不能替代过秤实账或田间农时；秋收是否归仓，终须看各队出勤与晒场过磅记录。',
+  },
   books: {
     holder: '主管会计覃德全、出纳员罗安和、保管员黄月珍历年联署封存',
     details: [
@@ -408,6 +450,16 @@ const DATED_RECORD_META: Record<
     ],
     cannotProve:
       '十七年账实相符能证明山区集体自力更生搞农机水利不是空谈，但家底越厚越要防铺张浪费和后门人情——账清一天不难，守到散场仍清清白白才难。',
+  },
+  mourning_edict: {
+    code: '国丧告',
+    holder: '红旗大队广播室与党支部档案箱',
+    details: [
+      '1976年9月9日下午四时中央人民广播电台播发《告全党全军全国各族人民书》，大队广播室连夜誊抄全文留档。',
+      '治丧与生产安排：自9月9日至9月18日大队部下半旗志哀，停止一切娱乐活动，并于9月18日下午三时在晒谷场举行全村追悼默哀；各生产队照常管护晚稻、水闸与粮仓。',
+    ],
+    cannotProve:
+      '此件为历史国丧公告与治丧纪要，用于留存红旗村1976年9月重大历史见证。',
   },
   land: {
     holder: '红旗大队各生产队长、主管会计覃德全与社员代表逐页会签',
@@ -426,7 +478,7 @@ for (const [id, date, title, category, summary] of datedRecords) {
   const meta = DATED_RECORD_META[id];
   INITIAL_EVIDENCE_CARDS.push({
     id,
-    code: id.toUpperCase(),
+    code: meta?.code ?? id.toUpperCase(),
     title,
     category,
     summary,
@@ -558,6 +610,12 @@ export const EVIDENCE_LIFECYCLE: Record<string, EvidenceLifecycleMeta> = {
     archiveNote:
       '一九五九年春县委转抄的〈党内通信〉急件，是一九五九秋粮核实与食堂定量会坚持“收获多少讲多少”的定海神针，核算下放到队后归档留念。',
   },
+  twelve_articles: {
+    validUntilYear: 1963,
+    relevantDebateKeys: ['debate_1962_sixty'],
+    archiveNote:
+      '一九六〇年冬〈十二条〉紧急指示信传达摘录，记录了反共产风、退赔平调与度荒救命的政策起点，核算下放稳定后归入历史档案。',
+  },
   sixty: {
     validUntilYear: 1970,
     relevantDebateKeys: [
@@ -627,6 +685,18 @@ export const EVIDENCE_LIFECYCLE: Record<string, EvidenceLifecycleMeta> = {
     relevantDebateKeys: ['debate_1974_mechanization'],
     archiveNote:
       '跨沟青石拱渡槽通水验收与渠尾量水记录，一九七四年现场会佐证山区水系与机牛分区的关键实据，一九七九年后并入资产清册。',
+  },
+  lin_biao_briefing: {
+    validUntilYear: 1976,
+    relevantDebateKeys: ['debate_1971_lin_biao'],
+    archiveNote:
+      '一九七一年秋九一三事件逐级传达纪要，记录了严守保密纪律、稳定基层秋收秩序的历史抉择。',
+  },
+  mourning_edict: {
+    validUntilYear: 1978,
+    relevantDebateKeys: ['debate_1976_post_gang'],
+    archiveNote:
+      '一九七六年九月九日《告全党全军全国各族人民书》广播抄录与全村追悼纪要，永久留存档案箱。',
   },
 };
 

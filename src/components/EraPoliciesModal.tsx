@@ -30,7 +30,7 @@ export function requiredPolicy(g: GameState) {
 }
 
 export function hasPolicies(g: GameState) {
-  return g.act < 5 && (g.act >= 2 || g.year===1962 || g.year===1959 || g.canteenPolicy!=='inactive');
+  return g.year < 1983 && (g.act >= 2 || g.year===1962 || g.year===1959 || g.canteenPolicy!=='inactive');
 }
 
 export function MeetingButton() {
@@ -78,7 +78,7 @@ export function EraPoliciesModal({close}: {close:()=>void}) {
           {g.privatePlotsRestored ? <RectStamp text="已表决"/> :
             <button className="btn-red-seal p-3" onClick={()=>transact(s.executeSixtyArticlesReform)}>召开社员大会落实六十条，表决解散食堂、划拨自留地、核算退赔</button>}
         </section>}
-        {g.year===1965 && f.triggered && <section className="docket">
+        {f.triggered && (g.year===1965 || g.year===1966 || !f.completed) && <section className="docket">
           <h3><TermTooltip term="四清"/>工作队查账与“<TermTooltip term="洗脸洗澡"/>”民主评议</h3>
           <div className="flex gap-4 items-center"><Portrait id="zhou_workteam" name="周振华"/>
             <div><p>“把会计和保管员的两本账都摊开，请社员一笔一笔问。”</p>

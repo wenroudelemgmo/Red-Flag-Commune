@@ -458,6 +458,7 @@ export interface EventOutcomeFeedback {
 }
 
 export interface GameEvent {
+  dateLabel?: string;
   timeOfDay?: TimeOfDay;
   festivalVenue?: FestivalVenue;
   category?: 'politics' | 'daily' | 'festival' | 'farming';
@@ -596,7 +597,11 @@ export interface DebateSessionState {
     | 'debate_1964_sugarcane'
     | 'debate_1966_red_guard_office'
     | 'debate_1967_spring_plow'
+    | 'debate_1968_seven_three'
+    | 'debate_1971_lin_biao'
     | 'debate_1974_mechanization'
+    | 'debate_1976_post_gang'
+    | 'debate_1979_reform_road'
     | 'debate_1983_contract'
   minBrokenRequired: number
   id: string;
@@ -668,6 +673,9 @@ export interface TransitionDisposalState {
   endingHeadline?: string
   endingChronicle?: string[]
   distributedYuan?: number
+  soldIndustryLevel?: number
+  soldHadTractors?: boolean
+  soldHadElectricMill?: boolean
   activated: boolean;
   landSplitSigned: boolean;
   factoryDisposalChoice: 'sell_divide' | 'contract_director' | 'keep_collective' | null;
@@ -688,11 +696,12 @@ export interface TransitionDisposalState {
 // ==================== 十、游戏全局状态与引擎 UI 阶段 ====================
 
 export type GamePhase =
-  | 'act5_disposal' | 'final_archive'
+  | 'act5_disposal' | 'final_assembly_scene' | 'final_archive'
   | 'title'               // 复古档案封面开场
   | 'assembly'            // 季初：社员代表大会（三段式排工定盘）
   | 'season_running'      // 季中：沙盘自动推演（6个节气心跳）
   | 'festival_scene'
+  | 'mourning_scene'
   | 'event_modal'         // 季中暂停：地头会/饭场会/支委碰头会/红头文件
   | 'autumn_ledger'       // 秋季末：草纸双红线集体大账本与分配
   | 'season_summary'      // 冬/春/夏季末：季度结账单与过渡
@@ -718,7 +727,7 @@ export interface GameOverReason {
 export type CampaignChapterId = '1957_autumn'|'1957_winter'|'1958_spring'|'1958_summer'|'1958_autumn'
   |'1959_autumn'|'1962_spring'|'1963_winter'|'1964_autumn'|'1965_winter'|'1966_summer'|'1967_spring'
   |'1969_autumn'|'1972_summer'|'1976_autumn'|'1983_act5'
-  |'1960_winter'|'1961_autumn'|'1966_autumn'|'1967_autumn'|'1968_summer'|'1971_autumn'|'1974_winter'|'1976_spring'|'1976_winter'|'1979_spring'|'1981_autumn'
+  |'1960_winter'|'1961_autumn'|'1966_autumn'|'1967_autumn'|'1968_summer'|'1971_autumn'|'1974_winter'|'1976_spring'|'1976_winter'|'1979_spring'|'1980_autumn'|'1981_autumn'|'1982_autumn'
 export interface CampaignChapterDef {
   id: CampaignChapterId
   act: ActPhase
@@ -734,8 +743,8 @@ export interface YouthState {
   directPromotionBacklash:boolean
 }
 export interface MachineryInventory {
-  improvedPlows:number; waterwheels:number; dieselPumps:number; electricMill:boolean; threshers:number
-  handTractors:number; fertilizerStockTons:number; cementStockTons:number
+  improvedPlows:number; waterwheels:number; dieselPumps:number; electricPumps:number; electricMill:boolean; threshers:number
+  handTractors:number; mediumTractors:number; fertilizerStockTons:number; cementStockTons:number
   permits:{pump:number; electricMill:number; fertilizer:number; tractor:number; cement:number}
 }
 export interface FourCleanupsState {
@@ -754,6 +763,7 @@ export interface GameState {
   timeOfDay: TimeOfDay;
   political?: PoliticalState;
   activeFestival?: ActiveFestivalState | null;
+  activeMourning?: { eventId: string; dateLabel: string; title: string } | null;
   campaignChapterIndex:number
   yearCarryoverReport:{fromYear:number;toYear:number;yearsSkipped:number;summaryLines:string[];grainDelta:number;cashDelta:number;literacyDelta:number}|null
   canteenPolicy:CanteenPolicy

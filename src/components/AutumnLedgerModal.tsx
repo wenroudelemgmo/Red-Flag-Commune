@@ -570,7 +570,7 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
 
                       <div>
                         <div className="flex justify-between">
-                          <span>提留<TermTooltip term="公益金"/>比例（照料五保与医疗）：</span>
+                          <span>提留<TermTooltip term="公益金"/>比例（章程上限 2%，照料五保与医疗）：</span>
                           <strong className="font-mono">
                             {(plan.welfareRate * 100).toFixed(1)}%
                           </strong>
@@ -578,7 +578,7 @@ export const AutumnLedgerModal = ({openPolicies}:{openPolicies:()=>void}) => {
                         <input
                           type="range"
                           min={0.01}
-                          max={0.04}
+                          max={0.02}
                           step={0.005}
                           value={plan.welfareRate}
                           onChange={(e) => {

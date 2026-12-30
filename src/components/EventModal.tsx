@@ -34,7 +34,7 @@ const venues = {
 
 function Frame({ speaker, title, banner, tone, scene, skip, children }: React.PropsWithChildren<{
   scene?: string;
-  speaker: Omit<DialogueBeat, 'text'>;
+  speaker: Pick<DialogueBeat, 'speakerName' | 'speakerRole' | 'portrait'> & { mood?: string };
   title: string;
   banner: string;
   tone: string;
@@ -52,7 +52,7 @@ function Frame({ speaker, title, banner, tone, scene, skip, children }: React.Pr
         <div className="story-sheet" key={skip ? 'talk' : 'decision'}
           onClick={e => { if (!(e.target as Element).closest('button')) e.currentTarget.querySelector<HTMLButtonElement>('.story-line')?.click(); }}>
           <figure className="story-face w-44 h-52 sm:w-52 sm:h-60">
-            <CharacterArt name={speaker.speakerName} fallback={speaker.portrait}/>
+            <CharacterArt name={speaker.speakerName} mood={speaker.mood} fallback={speaker.portrait}/>
             <figcaption><strong className="text-lg">{speaker.speakerName}</strong>
               <span className="block text-sm">{speaker.speakerRole}</span></figcaption>
           </figure>
@@ -79,9 +79,17 @@ function Dialogue({ ev }: { ev: GameEvent }) {
   const complete = shown >= chars.length;
   const scene = resolveEventSceneBanner(ev, {year:game.year, season:game.season, weatherState:game.weatherState,
     climate:game.political?.climate, halfMastMourning:game.political?.halfMastMourning});
-  const mourning = game.political?.halfMastMourning || ev.id === 'v7_pol_1976_mao_passing' || scene.endsWith('/event_mourning_1976.png');
-  const tone = mourning ? 'mourning' : ev.category ?? (ev.venue === 'red_document' ? 'politics' : 'farming');
-  const banner = mourning ? '沉痛悼念' : tone === 'festival' ? '节日庆典 · ' + (game.activeFestival?.venue === 'riverbank' ? '大河北岸河滩' : '晒谷场')
+  const mourning = game.political?.halfMastMourning || ev.id === 'v7_pol_1976_mao_passing' ||
+    ev.id === 'v12_mourning_1976_memorial' || scene.endsWith('/event_mourning_1976.png');
+  const finalAssembly = ev.id === 'v13_final_1983_mass_assembly';
+  const nightDebate = ev.id.startsWith('v12_mass_') || ev.id.startsWith('v13_mass_');
+  const tone = mourning ? 'mourning' : nightDebate ? 'night-debate'
+    : finalAssembly ? 'final-assembly'
+    : ev.category ?? (ev.venue === 'red_document' ? 'politics' : 'farming');
+  const banner = mourning ? '沉痛悼念'
+    : finalAssembly ? '一九八三年春 · 最后一次群众大会'
+    : tone === 'festival' ? '节日庆典 · ' + (game.activeFestival?.venue === 'riverbank' ? '大河北岸河滩' : '晒谷场')
+    : tone === 'night-debate' ? '晒谷场夜会 · 群众大辩论'
     : tone === 'daily' ? '村头日常 · 乡亲闲话' : ev.category === 'politics' ? '时代风云 · 基层博弈' : venues[ev.venue];
   const opened = useRef(false);
   useEffect(() => {
@@ -145,6 +153,11 @@ function Receipt({ feedback }: { feedback: EventOutcomeFeedback }) {
   const mourning = useGameStore(s => s.game.political?.halfMastMourning) || feedback.eventId === 'v7_pol_1976_mao_passing';
   const dismiss = useGameStore(s => s.dismissEventFeedback);
   const festival = useGameStore(s => s.game.phase === 'festival_scene');
+  const memorial = useGameStore(s => s.game.phase === 'mourning_scene');
+  const finalAssembly = feedback.eventId === 'v13_final_1983_mass_assembly';
+  const nightDebate = Boolean(feedback.eventId?.startsWith('v12_mass_') || feedback.eventId?.startsWith('v13_mass_'));
+  const tone = mourning ? 'mourning' : finalAssembly ? 'final-assembly' : nightDebate ? 'night-debate' : 'receipt';
+  const finalArchive = useGameStore(s => s.game.phase === 'final_archive') || finalAssembly;
   const d = feedback.deltas;
   const notes = [
     d.grainDeltaJin && (d.grainDeltaJin > 0 ? '仓粮多保住约 ' : '折损粮谷约 ') + Math.abs(Math.round(d.grainDeltaJin)).toLocaleString() + ' 斤',
@@ -156,12 +169,12 @@ function Receipt({ feedback }: { feedback: EventOutcomeFeedback }) {
     (d.politicalRiskDelta ?? 0) >= 4 && '乡里风声略紧，须留心后续汇报',
     feedback.unlockedEvidenceTitle && '《' + feedback.unlockedEvidenceTitle + '》已装入支书档案袋。',
   ].filter(Boolean);
-  return <Frame speaker={feedback} title={feedback.choiceLabel} banner={'大队执行回执 · ' + feedback.eventTitle} tone={mourning ? 'mourning' : 'receipt'}>
+  return <Frame speaker={feedback} title={feedback.choiceLabel} banner={'大队执行回执 · ' + feedback.eventTitle} tone={tone}>
     <div className="receipt-body">
     <p className="text-[19px] sm:text-[21px] leading-[1.7]">{feedback.outcomeText}</p>
     {!!notes.length && <ul className="text-[15px] list-disc pl-6">{notes.map((n,i) => <li key={i}>{n}</li>)}</ul>}
     </div>
-    <button className="btn-red-seal self-end px-6 py-3 text-lg font-bold" onClick={dismiss}>{festival ? '知悉，观赏庆典' : '知悉，继续推进'}</button>
+    <button className="btn-red-seal self-end px-6 py-3 text-lg font-bold" onClick={dismiss}>{finalArchive ? '封存卷宗，翻阅《红旗村志》' : memorial ? '知悉，前往晒谷场肃立追悼' : festival ? '知悉，观赏庆典' : '知悉，继续推进'}</button>
   </Frame>;
 }
 

@@ -156,6 +156,7 @@ export const V10_CULTURAL_REV_EVENTS: GameEvent[] = [
     step: 3,
     category: 'daily',
     venue: 'field_meeting',
+    timeOfDay: 'dusk',
     speakerName: '韦树根',
     speakerRole: '第一生产队队长',
     portrait: '/assets/portraits/wei_shugen.png',
@@ -1757,21 +1758,21 @@ export const V10_CULTURAL_REV_EVENTS: GameEvent[] = [
     ],
   }),
 
-  // -------------------- B24: (1983, 'spring', 4) 清明 · 1983年4月5日 --------------------
+  // -------------------- B24: (1983, 'spring', 5) 谷雨 · 1983年4月20日 --------------------
   buildCulturalRevEvent({
     id: 'v10_b24_walking_canal_26_years',
     year: 1983,
     season: 'spring',
-    step: 4,
+    step: 5,
     category: 'daily',
     venue: 'field_meeting',
     timeOfDay: 'dusk',
     speakerName: '莫有成',
     speakerRole: '红旗大队党支部书记',
     portrait: '/assets/portraits/mo_youcheng_elder.png',
-    title: '清明重走青石渡槽与水库大坝',
+    title: '谷雨重走青石渡槽与水库大坝',
     body: [
-      '1983年清明，春雨细如牛毛，把河谷里新分包的田埂洗得清亮青翠。离最终封存二十六年集体总账、投票决定企业去留的谷雨群众大会已只剩半个月了。',
+      '1983年谷雨傍晚，春雨细如牛毛，把河谷里新丈量分包的田埂洗得清亮青翠。明早便是最终封存二十六年集体总账、逐项落签处置清单并召开最后一次群众大会的日子了。',
       '六十二岁、两鬓如霜的莫有成，约着六十八岁的梁福生、五十六岁的莫秀英、六十岁的陆桂兰，还有三十八岁的农机手阿禾，撑着旧油纸伞沿着青石渡槽一路缓缓走上水库大坝。二十六个春秋走过荒年、走过血火狂飙、也走到了分田到户的新路口，脚下的青石渠水依旧哗哗流向三千亩春田。',
     ],
     dialogueBeats: [
@@ -1816,7 +1817,7 @@ export const V10_CULTURAL_REV_EVENTS: GameEvent[] = [
         '沿途逐一核对各水口岁修责任段与闸门编号，把护渠公约刻石立碑在大坝入口',
         '趁着重走大坝的机会把全线水闸岁修清淤责任段重新登记一遍，商定在谷雨大会后把“水口共管、五保互助、永记岁月”的简单石碑立在大坝旁。',
         { trustDelta: 4, moraleDelta: 4, canalDurabilityDelta: 3, fatigueDelta: -3 },
-        '清明春雨渐停，一道彩虹隐隐挂在峡谷水库上空。几名白发老伙计和中年阿禾并肩站在大坝石阶上，身后三千亩水田泛着明镜般的水光。',
+        '谷雨细雨渐停，一道彩虹隐隐挂在峡谷水库上空。几名白发老伙计和中年阿禾并肩站在大坝石阶上，身后三千亩水田泛着明镜般的水光。',
       ],
       [
         '沿着渡槽巡到河滩渡口，向着南去的江水默默倒半碗清茶告慰过往苦难年代',

@@ -80,8 +80,8 @@ export function fieldWork(s:GameState,p:SeasonalLaborPlan,rush:boolean) {
   const demand=s.season==='winter'?200:rush?750:500
   const draft=.8+.2*s.livestock.oxenHealthy/Math.max(1,s.livestock.oxenTotal)
   const m=s.machinery
-  const tools=Math.min(.32,.012*m.improvedPlows+.02*m.waterwheels+.04*m.dieselPumps+
-    (s.disposalAct5.landSplitSigned?0:.12*m.handTractors)+(rush?.06*m.threshers:0))
+  const tools=Math.min(.38,.012*m.improvedPlows+.02*m.waterwheels+.04*m.dieselPumps+.05*(m.electricPumps??0)+
+    (s.disposalAct5.landSplitSigned?0:.12*m.handTractors+.20*(m.mediumTractors??0))+(rush?.06*m.threshers:0))
   const route=p.laborSystem==='quota'?1.02+.04*Number(s.quotaPatches.includes('trial_work'))+
     .04*Number(s.quotaPatches.includes('quality_inspection')):p.laborSystem==='dazhai'?reviewQuality(s):1
   const availableFarmUnits=(cap.availableFarmUnits+s.youth.count*(s.youth.transformed?0:.3)*plan.farmingRatio/100)*(1+tools)*route*

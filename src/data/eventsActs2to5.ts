@@ -15,6 +15,7 @@ import { getSolarTermForYearSeason } from './solarTerms';
 type Option = [label: string, hint: string, effect: EventChoiceEffect, outcomeText: string];
 
 interface MeetingSpec {
+  id?: string;
   year: number;
   season: Season;
   step: number;
@@ -34,7 +35,7 @@ function meeting(spec: MeetingSpec): GameEvent {
   const term = getSolarTermForYearSeason(spec.year, spec.season, spec.step);
   const options = spec.third ? [spec.first, spec.second, spec.third] : [spec.first, spec.second];
   return {
-    id: 'meeting_' + term.index,
+    id: spec.id ?? ('meeting_' + term.index),
     triggerSolarTermIndex: term.index,
     title: spec.title,
     body: spec.body,
@@ -124,6 +125,7 @@ export const CAMPAIGN_EVENTS: GameEvent[] = [
     season: 'autumn',
     step: 1,
     venue: 'red_document',
+    timeOfDay: 'night',
     speakerName: '覃德全',
     speakerRole: '红旗大队主管会计',
     portrait: '/assets/portraits/qin_dequan.png',
@@ -1056,6 +1058,7 @@ export const CAMPAIGN_EVENTS: GameEvent[] = [
     season: 'winter',
     step: 4,
     venue: 'meal_meeting',
+    timeOfDay: 'night',
     speakerName: '覃国兴',
     speakerRole: '红旗大队农机修配厂负责人',
     portrait: '/assets/portraits/qin_guoxing_activist.png',
@@ -1096,7 +1099,7 @@ export const CAMPAIGN_EVENTS: GameEvent[] = [
     portrait: '/assets/portraits/huang_aman.png',
     title: '碗底的米',
     body: [
-      '1976年立秋，连年兴修水利、通电碾米又换上矮秆良种，红旗大队仓满囤盈，日子比十多年前宽裕了不知多少。可正午时分，近八十岁的老贫农黄阿满拄着竹拐杖，站在农机厂和砖窑伙房门口的泔水桶边，脸色沉得像要落雨。',
+      '1976年立秋，连年兴修水利、通电碾米又换上矮秆良种，红旗大队仓满囤盈，日子比十多年前宽裕了不知多少。可正午时分，七十九岁的老贫农黄阿满拄着竹拐杖，站在农机厂和砖窑伙房门口的泔水桶边，脸色沉得像要落雨。',
       '木桶浑水里，明晃晃漂着半桶白花花的隔顿大米饭。几个二十出头的修配厂小伙子端着空碗走过，笑着摆手：“黄老伯，如今队里年年打几十万斤粮，吃得比早年多些，洒在饭桌边、剩在碗底那点饭渣子，喂猪也是肥水不流外人田嘛！”',
       '黄阿满拐杖往青石板上一顿，声音苍老却震得小伙子们收住了笑：“你们没熬过五九年按票喝红薯叶稀粥的日子！大伙儿干了重活，吃饱三碗白米饭是天经地义的好事，谁也不拦着；可眼大肚皮小、盛满一海碗扒拉两口就倒进泔水桶，那是对不起泥巴里汗珠子砸出来的粒粒米！晒场落谷和灶口剩饭，都得按实在账管起来。”',
     ],
@@ -1160,16 +1163,16 @@ export const CAMPAIGN_EVENTS: GameEvent[] = [
       '二队队长陆桂兰挽着袖口挡在闸轮前：“电工师傅，一池水头枯季就这么点流量，发电放走的水顺着尾水沟直奔河谷，上不了咱二队高处的干渠，这叫不能一水两算！眼下二队冬种绿肥和越冬油菜正等冬灌保墒，渠尾那三百亩田皮已经干裂了，断水三天明年开春秧田底墒都保不住！”',
     ],
     first: [
-      '白日按田轮灌保渠尾晚稻，入夜蓄足水头再合发电闸',
-      '保粮优先、水电错峰：白天把宝贵库水全放进青石干渠轮灌二队三队晚稻，入夜农田停灌后再蓄水合闸发电，修配厂和磨坊相应改排夜班赶工。',
+      '白日按田轮灌保渠尾冬油菜与绿肥抗寒保墒，入夜蓄足水头再合发电闸',
+      '保田优先、水电错峰：白天把宝贵库水全放进青石干渠冬灌二队三队越冬油菜与绿肥，入夜农田停灌后再蓄水合闸发电，修配厂和磨坊相应改排夜班赶工。',
       { trustDelta: 3 },
-      '管水员按时辰拉起灌溉闸，清凌凌的库水顺着石渠一路灌透了渠尾裂开的泥皮；入夜后机房重新亮起电灯，车床和电碾在星光下平稳运转。两头虽都紧凑了些，却一粒稻没旱死、一单货也没误期。',
+      '管水员按时辰拉起灌溉闸，清凌凌的库水顺着石渠一路灌透了渠尾裂开的泥皮；入夜后机房重新亮起电灯，车床和电碾在星光下平稳运转。两头虽都紧凑了些，却一丘越冬油菜绿肥没旱死、一单货也没误期。',
     ],
     second: [
-      '先照厂里白天班次合闸发电，待加工单赶完再放灌田水',
-      '社队工业交货期紧、现款回报高，先紧着白天发电保车床和电碾满班运转，渠尾晚稻请二队先靠山脚积水塘挑水撑两天。',
+      '先照厂里白天班次合闸发电，待加工单赶完再放冬灌水',
+      '社队工业交货期紧、现款回报高，先紧着白天发电保车床和电碾满班运转，渠尾冬油菜与绿肥请二队先靠山脚积水塘挑水撑两天。',
       { canalDurabilityDelta: -8 },
-      '机房白天轰隆隆赶完了两批订单，可二队渠尾高坡连干了五日，干渠泥底晒出一道道裂缝，晚稻扬花受了干冷风夹击，陆桂兰蹲在裂了口的田埂边急得直掉眼泪。',
+      '机房白天轰隆隆赶完了两批订单，可二队渠尾高坡连干了五日，干渠泥底晒出一道道裂缝，渠尾冬油菜与绿肥抗寒保墒落了空、大片蔫黄，开春秧田底墒也受了损，陆桂兰蹲在裂了口的田埂边急得直掉眼泪。',
     ],
   }),
 
@@ -1209,6 +1212,7 @@ export const CAMPAIGN_EVENTS: GameEvent[] = [
     season: 'spring',
     step: 4,
     venue: 'meal_meeting',
+    timeOfDay: 'night',
     speakerName: '韦树根',
     speakerRole: '第一生产队队长',
     portrait: '/assets/portraits/wei_shugen.png',
@@ -1238,18 +1242,19 @@ export const CAMPAIGN_EVENTS: GameEvent[] = [
     ],
   }),
 
-  // ==================== 37. 1983 雨水：田埂上的丈量绳：好田远田与水口怎么分？ ====================
+  // ==================== 37. 1983 惊蛰：田埂上的丈量绳：好田远田与水口怎么分？ ====================
   meeting({
+    id: 'meeting_613',
     year: 1983,
     season: 'spring',
-    step: 1,
+    step: 2,
     venue: 'field_meeting',
     speakerName: '陆桂兰',
     speakerRole: '第二生产队队长',
     portrait: '/assets/portraits/lu_guilan.png',
     title: '田埂上的丈量绳',
     body: [
-      '1983年雨水，县里全面落实家庭联产承包的指引刚宣读完毕，全村四百八十户社员便扛着竹竿、拽着麻绳涌上了河谷与梯田埂。真到了拿绳丈地这一刻，二十六年攒下的每一寸土地与水系账全摊在了阳光下。',
+      '1983年惊蛰，雨水那场全村分田与公产去留定盘干部大会刚落笔定案，全村四百八十户社员便扛着竹竿、拽着麻绳涌上了河谷与梯田埂。真到了拿绳丈地这一刻，二十六年攒下的每一寸土地与水系账全摊在了阳光下。',
       '一队河谷自流肥田离村近、铁牛转得开，二队渠尾缓坡怕旱，三队高坡石梯田走个空手都喘气。强劳力户盼着按人劳比例包成片大块好田，普通户和弱户紧攥着绳头坚持“好田、远田、水口田三档搭配抓阄”，谁也不肯咽下远坡瘦田的亏。',
       '六十岁的陆桂兰握着丈量绳红了眼眶，一旁的农机厂负责人覃国兴也急得扯着嗓子喊：“支书！要是把一队连片好田一家切成七八条巴掌宽的碎条，手扶机进不去、掉不了头，二十多年修起来的干渠支渠毛渠水口又怎么定先后？这丈量绳怎么拉，今天必须立下硬章程！”',
     ],
@@ -1273,11 +1278,12 @@ export const CAMPAIGN_EVENTS: GameEvent[] = [
     ],
   }),
 
-  // ==================== 38. 1983 春分：黄阿满端着旧饭簿走进队部 ====================
+  // ==================== 38. 1983 清明：黄阿满端着旧饭簿走进队部 ====================
   meeting({
+    id: 'meeting_615',
     year: 1983,
     season: 'spring',
-    step: 3,
+    step: 4,
     venue: 'evening_committee',
     timeOfDay: 'night',
     speakerName: '黄阿满',
@@ -1285,7 +1291,7 @@ export const CAMPAIGN_EVENTS: GameEvent[] = [
     portrait: '/assets/portraits/huang_aman_elder.png',
     title: '旧饭簿与三份牵挂',
     body: [
-      '1983年春分傍晚，霞光映在红旗大队部褪色的砖墙上。八十六岁的老贫农、五保老人黄阿满拄着磨得发亮的竹拐杖，同双鬓已添银丝的赤脚医生梁春莲、老管水员一道，一步一步慢慢走进了屋。',
+      '1983年清明傍晚，霞光映在红旗大队部褪色的砖墙上。八十六岁的老贫农、五保老人黄阿满拄着磨得发亮的竹拐杖，同双鬓已添银丝的赤脚医生梁春莲、老管水员一道，一步一步慢慢走进了屋。',
       '老人颤巍巍从青布怀兜里掏出一本纸页磨毛、从一九五七年白露一直记到今天的旧领粮饭簿，轻轻放在六十二岁的莫有成桌前，嗓音苍老却字字敲在人心坎上：“有成啊，乡亲们包了田能多打粮、日子越过越旺，我这把老骨头打心眼里高兴。从五七年扛过荒月到今天，咱们没让村里饿死过一个孤老。”',
       '梁春莲和老管水员眼眶微红，接过话头：“支书，谷雨就要开全村封账大会了。大伙儿托我们先来问三句实话——往后田包到各家各户了，全村三十位五保老人的口粮柴米谁来送？这间救过全村人的合作医疗室和药柜子留不留？山上那座咱们一担担青石垒起来的水库干渠，往后枯水清淤谁来鸣钟叫人？”',
     ],

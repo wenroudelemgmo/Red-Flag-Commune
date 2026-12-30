@@ -144,7 +144,7 @@ export const AssemblyModal: React.FC = () => {
             )}
 
             {isDecisionMode && <CarryoverReport/>}
-            {game.act >= 2 && game.act < 5 && <section className="docket">
+            {game.act >= 2 && game.year < 1983 && <section className="docket">
               <h3>本季劳动计酬办法</h3>
               <div className="choices">
                 {([['quota','三定包工'],['dazhai','标兵工分自报公议'],['fixed_eval','死分活评']] as const).map(([id,label]) =>
@@ -208,7 +208,7 @@ export const AssemblyModal: React.FC = () => {
             </section>
 
             {/* 2. 基建项目勾选 */}
-            {game.act < 5 && <section className="p-3.5 bg-[#FCF8EC] border border-[#8C7451]/65 rounded-sm space-y-2">
+            {game.year < 1983 && <section className="p-3.5 bg-[#FCF8EC] border border-[#8C7451]/65 rounded-sm space-y-2">
               <h3 className="font-bold text-sm text-[#1B365D] flex items-center gap-1.5">
                 <Hammer className="w-4 h-4 text-[#7A4E2D]" /> 二、本季主抓农田水利与社队基建
               </h3>

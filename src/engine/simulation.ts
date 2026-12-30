@@ -1,6 +1,9 @@
-import { INITIAL_EVIDENCE_CARDS, INITIAL_MAP_NODES, MVP_EVENTS, CAMPAIGN_EVENTS, datedRecords, createDebateSession,
+import { V12_NIGHT_MASS_DEBATES, V12_LIU_DENG_AND_ERA_EVENTS, V12_NEW_FESTIVAL_EVENTS,
+  V13_REFORM_TRANSITION_EVENTS, V13_MASS_MEETINGS,
+  INITIAL_EVIDENCE_CARDS, INITIAL_MAP_NODES, MVP_EVENTS, CAMPAIGN_EVENTS, datedRecords, createDebateSession,
   V7_POLITICAL_EVENTS, V7_FESTIVAL_EVENTS, V7_DAILY_EVENTS, V10_DAILY_AND_ERA_EVENTS, V10_CULTURAL_REV_EVENTS,
-  getNextBlueprint, getSolarTerm, getSolarTermForYearSeason } from '../data'
+  V12_MOURNING_MEMORIAL_EVENT, getNextBlueprint, getSolarTerm, getSolarTermForYearSeason } from '../data'
+import { executeAct5Cut4FinalAssembly } from './actions'
 import type { GameEvent, TimeOfDay, FestivalType, EventChoiceEffect, ActiveFestivalState } from './types'
 import {enterTerm,featuredSeasons,politicalAt} from './campaignTimeline'
 import {settle} from './accounting'
@@ -17,7 +20,9 @@ import { fatigueStep, beginProductionYear } from './assembly'
 
 const eventsByTerm=new Map([
   ...MVP_EVENTS,...CAMPAIGN_EVENTS,...V7_POLITICAL_EVENTS,...V7_FESTIVAL_EVENTS,...V7_DAILY_EVENTS,
-  ...V10_DAILY_AND_ERA_EVENTS,...V10_CULTURAL_REV_EVENTS,
+  ...V10_DAILY_AND_ERA_EVENTS,...V10_CULTURAL_REV_EVENTS,V12_MOURNING_MEMORIAL_EVENT,
+  ...V12_NIGHT_MASS_DEBATES,...V12_LIU_DENG_AND_ERA_EVENTS,...V12_NEW_FESTIVAL_EVENTS,
+  ...V13_REFORM_TRANSITION_EVENTS,...V13_MASS_MEETINGS,
 ].map(event=>[event.triggerSolarTermIndex,event]))
 
 function planFor(season:GameState['season']):SeasonalLaborPlan {
@@ -63,7 +68,7 @@ export function createInitialGameState():GameState {
     fourCleanups:{triggered:false,completed:false,selfCriticismHeld:false,verdictSummary:'',penaltiesApplied:[]},
     massVerdictCompleted:false,youth:{arrived:false,count:0,integrationProgress:0,transformed:false,
       assignedPosts:{school:false,clinic:false,accounting:false,workshop:false},directPromotionBacklash:false},
-    machinery:{improvedPlows:0,waterwheels:0,dieselPumps:0,electricMill:false,threshers:0,handTractors:0,
+    machinery:{improvedPlows:0,waterwheels:0,dieselPumps:0,electricPumps:0,electricMill:false,threshers:0,handTractors:0,mediumTractors:0,
       fertilizerStockTons:0,cementStockTons:0,permits:{pump:0,electricMill:0,fertilizer:0,tractor:0,cement:0}},
     highYield:{lodgingRisk:false,lateGreenRisk:false,dwarfCultivarAdopted:false,baseFertilizerAdjusted:false},
     industrialBookValue:0,materialBookValue:0,fertilizerBookValue:0,cementBookValue:0,
@@ -108,6 +113,7 @@ export function restoreCampaignSave(raw:GameState):GameState{
   const fresh=createInitialGameState()
   const s={...fresh,...structuredClone(raw),
     readRedHeaderDocIds:Array.isArray(raw.readRedHeaderDocIds) ? [...raw.readRedHeaderDocIds] : [],
+    machinery:{...fresh.machinery,...raw.machinery,permits:{...fresh.machinery.permits,...raw.machinery?.permits}},
     disposalAct5:{...fresh.disposalAct5,...raw.disposalAct5}}
   if(raw.campaignChapterIndex===undefined){
     // 早期试玩版没有章节编号。
@@ -128,6 +134,17 @@ export function restoreCampaignSave(raw:GameState):GameState{
   const current=featuredSeasons.find(f=>s.solarTermIndex>=f.index&&s.solarTermIndex<f.index+6)
   if(current)s.campaignChapterIndex=current.chapterIndex
   s.political={...politicalAt(s.solarTermIndex,s.storyFlags),...raw.political}
+  if(s.phase==='mourning_scene') s.speed=0
+  else s.activeMourning=null
+  if(s.year===1976&&s.season==='autumn'){
+    if(s.triggeredEventIds.includes(passingId)) s.storyFlags.mao_passing_1976_announced=true
+    if(s.activeEvent?.id===passingId) s.activeEvent.dateLabel='1976年9月9日'
+    // Legacy saves may contain a calendar-derived half-mast value.
+    if(s.solarTermIndex>V12_MOURNING_MEMORIAL_EVENT.triggerSolarTermIndex&&s.storyFlags.mao_passing_1976_announced)
+      s.storyFlags.mao_memorial_1976_completed=true
+    const currentPolitics=politicalAt(s.solarTermIndex,s.storyFlags,s.political,s.weatherState)
+    if(currentPolitics.halfMastMourning!==s.political.halfMastMourning) s.political=currentPolitics
+  }
   s.timeOfDay ??= 'day'
   if(s.phase!=='festival_scene'&&s.phase!=='event_modal'){
     s.activeFestival=null
@@ -165,6 +182,19 @@ export function syncDynamicEvidenceCards(state:GameState):EvidenceCard[] {
   return state.evidenceBag.map(c=>{
     const record=datedRecords.find(([id])=>id===c.id)
     if(record){
+      // An unfinished project can document present capacity, never a fictitious acceptance.
+      if(date>=record[1] && ['hydro','arch','repair'].includes(c.id)){
+        if(state.disposalAct5.activated&&c.unlocked)return c
+        const original=INITIAL_EVIDENCE_CARDS.find(card=>card.id===c.id)!
+        const acquiredDate=c.acquiredDate||term.dateLabel
+        if(gates[c.id])return {...original,unlocked:true,acquiredDate}
+        const node=c.id==='hydro'?n.water_reservoir:c.id==='arch'?n.water_canal:n.slot_industry
+        const summary=node.name+'现状登记，'+(node.underConstruction?'正在施工':'按现有设施调度')+'，未办竣工验收。'
+        return {...original,unlocked:true,acquiredDate,title:node.name+'现状与用工底册',summary,
+          holder:'红旗大队会计室',cannotProve:'不能据此认定已竣工、通水或投产。',
+          details:[summary,'设施完好率'+node.durability+'%。',...(c.id==='repair'?
+            ['在册手扶拖拉机'+state.machinery.handTractors+'台'+(state.machinery.mediumTractors?'、中型拖拉机'+state.machinery.mediumTractors+'台':'')+'。']:details.F)]}
+      }
       const unlocked=date>=record[1]&&(c.unlocked||gates[c.id]!==false)
       const measured:Record<string,string>={
         cane:'本年林副交售等现款合计'+state.accounts.ytdCashCropRevenueYuan+'元。',
@@ -354,7 +384,7 @@ function work(s:GameState) {
   if(s.weatherState==='typhoon_gust') n.water_canal.durability=clamp(n.water_canal.durability-16)
   if(s.weatherState==='spring_drought') n.water_reservoir.durability=clamp(n.water_reservoir.durability-4)
   if(i===6){
-    const maintenance=Object.values(n).reduce((v,f)=>v+f.level*12,0)+s.machinery.handTractors*120
+    const maintenance=Object.values(n).reduce((v,f)=>v+f.level*12,0)+s.machinery.handTractors*120+(s.machinery.mediumTractors??0)*180
     const paid=spendGeneralCash(s.accounts,maintenance)
     s.accounts.ytdProductionCostYuan=round(s.accounts.ytdProductionCostYuan+paid)
     for(const f of Object.values(n))if(f.level)f.durability=clamp(f.durability-(paid<maintenance?9:1))
@@ -481,6 +511,12 @@ function completeTerm(s:GameState) {
     s.debate=createDebateSession('debate_1974_mechanization')
     return finish(s)
   }
+  if(s.year===1983&&s.season==='spring'&&i%6===1&&!s.storyFlags.debate_1983_contract){
+    s.phase='cadre_debate'
+    s.speed=0
+    s.debate=createDebateSession('debate_1983_contract')
+    return finish(s)
+  }
   if(i===26){
     s.phase='commune_transition'
     s.speed=0
@@ -502,6 +538,10 @@ function completeTerm(s:GameState) {
     s.year===1964&&s.season==='autumn'?'debate_1964_sugarcane':
     s.year===1966&&s.season==='autumn'?'debate_1966_red_guard_office':
     s.year===1967&&s.season==='spring'?'debate_1967_spring_plow':
+    s.year===1968&&s.season==='summer'?'debate_1968_seven_three':
+    s.year===1971&&s.season==='autumn'?'debate_1971_lin_biao':
+    s.year===1976&&s.season==='autumn'?'debate_1976_post_gang':
+    s.year===1979&&s.season==='spring'?'debate_1979_reform_road':
     s.year===1983&&s.season==='spring'?'debate_1983_contract':null
   if(key&&!s.storyFlags[key]){
     s.phase='cadre_debate'
@@ -510,6 +550,20 @@ function completeTerm(s:GameState) {
     s.phase='act5_disposal'
     s.disposalAct5.activated=true
   }else s.phase=s.season==='autumn'?'autumn_ledger':'season_summary'
+  return finish(s)
+}
+const passingId='v7_pol_1976_mao_passing'
+function announcePassing(s:GameState) {
+  s.storyFlags.mao_passing_1976_announced=true
+  s.political=politicalAt(s.solarTermIndex,s.storyFlags,s.political,s.weatherState)
+}
+export function endMourningScene(state:GameState):GameState {
+  if(state.phase!=='mourning_scene')return state
+  const s=structuredClone(state)
+  s.storyFlags.mao_memorial_1976_completed=true
+  s.activeMourning=null
+  s.political=politicalAt(s.solarTermIndex,s.storyFlags,s.political,s.weatherState)
+  s.phase='season_running'
   return finish(s)
 }
 export function endFestivalScene(state:GameState):GameState {
@@ -544,6 +598,7 @@ function eventAt(s:GameState) {
   if(index===24&&s.phase!=='commune_transition')return false
   const e=eventsByTerm.get(index)
   if(!e||s.triggeredEventIds.includes(e.id)) return false
+  if(e.id===passingId)announcePassing(s)
   s.activeEvent=structuredClone(e)
   s.triggeredEventIds.push(e.id)
   s.phase='event_modal'
@@ -557,6 +612,8 @@ export function stepSolarTerm(state:GameState):GameState {
   const s=checkFailure(structuredClone(state))
   if(s.gameOver) return s
   s.solarTermProgressSec=0
+  // September 18 precedes the equinox. Leave its production tick for after dismissal.
+  if(s.solarTermIndex===V12_MOURNING_MEMORIAL_EVENT.triggerSolarTermIndex&&eventAt(s))return finish(s)
   work(s)
   return eventAt(s)?finish(s):completeTerm(s)
 }
@@ -572,6 +629,17 @@ export function tickRealtime(state:GameState,deltaSec:number):GameState {
   return s.phase==='season_running'?{...s,solarTermProgressSec:time}:s
 }
 export function resolveEventChoice(state:GameState,choiceId:string):GameState {
+  if(state.activeEvent?.id==='v13_final_1983_mass_assembly'){
+    const choice=state.activeEvent.choices.find(c=>c.id===choiceId)
+    if(state.phase!=='event_modal'||!choice)return state
+    const event=state.activeEvent
+    const next=executeAct5Cut4FinalAssembly(state,choiceId as 'unified_collective'|'split_household')
+    if(next===state)return state
+    next.lastEventFeedback={eventId:event.id,eventTitle:event.title,choiceLabel:choice.label,
+      timeOfDay:'dusk',speakerName:event.speakerName,speakerRole:event.speakerRole,portrait:event.portrait,
+      outcomeText:choice.outcomeText,deltas:{}}
+    return next
+  }
   const choice=state.activeEvent?.choices.find(c=>c.id===choiceId)
   if(state.phase!=='event_modal'||!choice||((choice.requiresReserveLabor||choice.effect.useReserveLabor)&&state.currentPlan.reservePoolRatio<5)
     ||state.accounts.cashYuan<(choice.requiresCashYuan??0)
@@ -607,6 +675,7 @@ export function resolveEventChoice(state:GameState,choiceId:string):GameState {
   s.nodes.hq_granary.durability=clamp(s.nodes.hq_granary.durability+(e.granaryDurabilityDelta??0))
   s.nodes.water_canal.durability=clamp(s.nodes.water_canal.durability+(e.canalDurabilityDelta??0))
   if(e.setFlag) s.storyFlags[e.setFlag]=true
+  if(state.activeEvent!.id===passingId)announcePassing(s)
   const politics=s.political!
   politics.movementIntensity=clamp(politics.movementIntensity+(e.movementIntensityDelta??0))
   if(e.setPoliticalClimate)politics.climate=e.setPoliticalClimate
@@ -638,7 +707,14 @@ export function resolveEventChoice(state:GameState,choiceId:string):GameState {
   log(s,'politics',choice.outcomeText)
   s.activeEvent=null
   s.activeFestival=null
-  if(e.triggerFestival&&!politics.halfMastMourning){
+  if(event.id===V12_MOURNING_MEMORIAL_EVENT.id){
+    if(!politics.halfMastMourning)announcePassing(s)
+    s.activeMourning={eventId:event.id,dateLabel:'1976年9月18日 下午三时',title:'红旗大队晒谷场全村追悼大会'}
+    s.phase='mourning_scene'
+    s.speed=0
+    s.timeOfDay='day'
+    finish(s)
+  }else if(e.triggerFestival&&!politics.halfMastMourning){
     s.activeFestival=festivalState(event,s.solarTermIndex,e.triggerFestival.type,e.triggerFestival)
     s.timeOfDay=s.activeFestival.timeOfDay
     s.phase='festival_scene'
@@ -695,7 +771,7 @@ function carryToSeason(state:GameState,targetYear:number,targetSeason:GameState[
     enterTerm(s,start)
     s.currentPlan=getDefaultSeasonalPlan(s)
     s.currentPlan.enableTrialPlot=false
-    if(s.act===5)s.currentPlan.activeProjectNodeId=null
+    if(s.year>=1983)s.currentPlan.activeProjectNodeId=null
     s.cadreTrack.cadreFieldLaborDaysThisSeason=0
     if(s.season==='winter')beginProductionYear(s)
     Object.assign(s.population,{malariaSickPersonDays:0,dysenterySickPersonDays:0,caregiverPersonDays:0})

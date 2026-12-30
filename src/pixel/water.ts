@@ -1,6 +1,7 @@
 import { art, cell } from './isoSprites';
+import {pierFoam} from './isoWorld';
 import { noise } from './isoPalette';
-import { north, river, south, lake, basin, basinPoint, fields, ridges, nearPath, WORLD_W, type XY, type ObjectAt } from './isoWorld';
+import { north, river, south, lake, basin, basinPoint, fields, ridges, nearPath, WORLD_W, RAIN_PUDDLES, type XY, type ObjectAt } from './isoWorld';
 import { dry, drySection, stones, waterways, surface, paintBed, paddy, type Surface } from './ground';
 import type { GameState } from '../engine/types';
 import { phaseColor, targetPhase, lampGain, type LightEmitter } from './buildingLights';
@@ -24,14 +25,15 @@ export function riverReflections(c:C,g:GameState,t:number,lights:LightEmitter[],
   const gain=lampGain(lightPhase);
   for (const e of lights) {
     const bank=north(e.x), distance=bank-e.y;
-    if (distance<0 || distance>e.radius+55 || e.radius<80 || e.kind==='cinema') continue;
+    if (distance<0 || distance>e.radius+75 || e.radius<80 || e.kind==='cinema') continue;
     c.fillStyle=e.color;
     for(let i=0;i<31;i++) {
       const u=i/30, phase=t*2.8+i*1.7+e.x;
       const x=e.x+Math.sin(phase)*5+(noise(i+e.x)-.5)*(14+u*27);
       const width=Math.round((5+noise(i+3)*15)*(1-.58*u));
-      c.globalAlpha=gain*e.coreAlpha*(.33+.13*Math.sin(phase*.7))*(1-.85*u);
-      c.fillRect(Math.round(x-width/2),Math.round(bank+8+60*u),width,1+(i%4===0?1:0));
+      const glint=e.kind==='lamp' ? .76 : .33;
+      c.globalAlpha=gain*e.coreAlpha*(glint+.14*Math.sin(phase*.7))*(1-.82*u);
+      c.fillRect(Math.round(x-width/2),Math.round(bank+8+66*u),width,1+(i%3===0?1:0));
     }
   }
   c.restore();
@@ -80,7 +82,7 @@ export function foam(c: C, x: number, y: number, t: number, size: number) {
 export function water(c:C,g:GameState,t:number,trees:ObjectAt[],left=0,top=0,w=WORLD_W,h=Infinity,lightPhase=targetPhase(g)){
   const map=waterways(g.nodes.water_canal.level);
   const palette=waterPalette(g,lightPhase);
-  if(top<1920 && top+h>1530) riverLight(c,t,trees,map.river,palette);
+  if(top<2080 && top+h>1690) riverLight(c,t,trees,map.river,palette);
   if(left<870 && top<500 && left+w>230) lakeLight(c,t,trees,map.lake,palette);
   if(left<610 && top+h>=585){
     shimmer(c,map.brook,t,215,38,false,[],palette);
@@ -99,18 +101,19 @@ export function water(c:C,g:GameState,t:number,trees:ObjectAt[],left=0,top=0,w=W
 function riverLight(c:C,t:number,trees:ObjectAt[],s:Surface,palette:Palette){
   c.save();
   c.clip(s.mask);
-  c.fillStyle=palette.shade; c.fillRect(0,1500,WORLD_W,450);
+  c.fillStyle=palette.shade; c.fillRect(0,1660,WORLD_W,450);
   // Reflect native horizontal scanlines, offset independently by surface ripples.
   for (const a of trees) {
-    if (a.y < 1100 || a.y > north(a.x)) continue;
+    const setback=north(a.x)-a.y;
+    if(setback<0 || setback>155) continue;
     const img = art[a.key];
     if (!img) continue;
     c.globalAlpha = 0.19*palette.reflection;
-    for (let i = 0; i < Math.min(94, img.height); i += 2) {
+    const scale=a.scale??1, width=Math.round(img.width*scale), band=Math.ceil(2/scale);
+    for (let i = 0; i < Math.min(112, img.height*scale-setback); i += 2) {
       const y = Math.round(north(a.x) + i + 4);
-      const x = Math.round(a.x - img.width / 2 + 5 * Math.sin(i * 0.65 + t * 3));
-      if (y > north(x) && y > north(x + img.width))
-        c.drawImage(img, 0, img.height - i - 2, img.width, 2, x, y, img.width, 2);
+      const x = Math.round(a.x - width/2 + 5 * Math.sin(i * 0.65 + t * 3));
+      c.drawImage(img,0,img.height-Math.round((i+setback)/scale)-band,img.width,band,x,y,width,2);
     }
   }
   // Distant limestone silhouettes break up the deeper water.
@@ -148,11 +151,7 @@ function riverLight(c:C,t:number,trees:ObjectAt[],s:Surface,palette:Palette){
     cell(c, 'river_rocks_v6', a.x, a.y, 4, 1, a.frame, 0, false, 55);
     foam(c, a.x, a.y - 2, t + a.y, 27);
   }
-  for (const [x, y] of [
-    [1740, 1748],
-    [1868, 1728],
-  ])
-    foam(c, x, y, t, 36);
+  for (const [x,y] of pierFoam) foam(c,x,y,t,36);
   c.restore();
 }
 function lakeLight(c:C,t:number,trees:ObjectAt[],s:Surface,palette:Palette){
@@ -282,16 +281,130 @@ export function distribution(c:C,g:GameState,t:number,lightPhase=targetPhase(g))
 }
 const arches=new Map<number,Surface>();
 export function aqueductWater(c:C,x:number,y:number,t:number,low:boolean,g?:GameState,lightPhase=targetPhase(g)){
-  if(!arches.has(x)) arches.set(x,surface(x-76,x+75,u=>{
-    const mid=y-105+(u-x)*.48;
+  if(!arches.has(x)) arches.set(x,surface(x-75,x+78,u=>{
+    const mid=y-102.5+(u-x)*.50;
     return [mid-3,mid+3];
   }));
   const reach=arches.get(x)!;
   paintBed(c,reach,0,low);
   shimmer(c,reach,t,18,38,low,[],waterPalette(g,lightPhase));
 }
+const puddleColors = ['#8c9e9870', '#6a9d9a88', '#48818c98', '#2f6578aa'];
+type PuddleSprite = {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  canvas: HTMLCanvasElement;
+  surf: Surface;
+};
+let puddleCache: PuddleSprite[] | undefined;
+function buildPuddles(): PuddleSprite[] {
+  return RAIN_PUDDLES.map((p, idx) => {
+    const pad = 2;
+    const w = p.rx * 2 + pad * 2;
+    const h = p.ry * 2 + pad * 2;
+    const cx = p.rx + pad;
+    const cy = p.ry + pad;
+    const surf = surface(cx - p.rx, cx + p.rx, (x) => {
+      const u = (x - cx) / p.rx;
+      const r = p.ry * Math.sqrt(Math.max(0, 1 - u * u));
+      const wobble = Math.sin(x * 0.25 + idx * 1.9) * 0.9 + (noise(x * 13 + idx * 97) - 0.5) * 1.2;
+      const halfY = Math.max(0, r + wobble * (1 - u * u));
+      return [cy - halfY, cy + halfY];
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    paintBed(ctx, surf, 0, false, false, puddleColors);
+    return { x: p.x, y: p.y, rx: p.rx, ry: p.ry, canvas, surf };
+  });
+}
+
+export function puddles(
+  c: C,
+  g: GameState,
+  t: number,
+  wetness: number,
+  left = 0,
+  top = 0,
+  w = WORLD_W,
+  h = Infinity,
+  lightPhase = targetPhase(g),
+) {
+  if (wetness <= 0.01) return;
+  const list = (puddleCache ??= buildPuddles());
+  const palette = waterPalette(g, lightPhase);
+  const raining = g.weatherState === 'monsoon_rain' || g.weatherState === 'typhoon_gust';
+  const scale = 0.42 + 0.58 * Math.pow(wetness, 0.65);
+  const alpha = Math.min(1, wetness * 1.15);
+  for (let idx = 0; idx < list.length; idx++) {
+    const p = list[idx];
+    if (p.x + p.rx < left || p.x - p.rx > left + w || p.y + p.ry < top || p.y - p.ry > top + h) continue;
+    const dw = Math.max(4, Math.round(p.canvas.width * scale));
+    const dh = Math.max(2, Math.round(p.canvas.height * scale));
+    const dx = Math.round(p.x - dw / 2);
+    const dy = Math.round(p.y - dh / 2);
+    c.save();
+    c.globalAlpha = alpha;
+    c.drawImage(p.canvas, 0, 0, p.canvas.width, p.canvas.height, dx, dy, dw, dh);
+    // Clip moving shimmer & raindrop ripples cleanly inside the current puddle ellipse.
+    const erx = Math.max(2, p.rx * scale);
+    const ery = Math.max(1, p.ry * scale);
+    c.beginPath();
+    c.ellipse(p.x, p.y, erx, ery, 0, 0, Math.PI * 2);
+    c.clip();
+    c.fillStyle = palette.shade;
+    c.fillRect(dx, dy, dw, dh);
+    // Animated pixel shimmer glints matching river/paddy waterPalette.
+    for (let i = 0; i < 6; i++) {
+      const u = (noise(idx * 37 + i) + t * 0.12) % 1;
+      const sx = Math.round(p.x + (u * 2 - 1) * erx * 0.72);
+      const sy = Math.round(p.y + (noise(idx * 71 + i * 19) * 2 - 1) * ery * 0.68);
+      const wave = Math.sin(t * 2.6 + idx + i * 1.7);
+      c.fillStyle = wave > 0.55 ? palette.glint : palette.ripple;
+      c.fillRect(sx, sy, 3 + (i % 3), 1);
+    }
+    // Concentric pixel raindrop ripples during active rainfall.
+    if (raining) {
+      const drops = g.weatherState === 'typhoon_gust' ? 3 : 2;
+      for (let d = 0; d < drops; d++) {
+        const cycle = (t * 1.35 + noise(idx * 101 + d * 29) * 3.7) % 1;
+        const dropSeed = Math.floor(t * 1.35 + noise(idx * 101 + d * 29) * 3.7);
+        const cx = Math.round(p.x + (noise(dropSeed * 17 + idx + d) - 0.5) * erx * 1.25);
+        const cy = Math.round(p.y + (noise(dropSeed * 31 + idx + d) - 0.5) * ery * 1.1);
+        const r = Math.max(1, Math.round(1 + cycle * Math.min(9, erx * 0.42)));
+        const ry = Math.max(1, Math.round(r * 0.45));
+        c.strokeStyle = palette.glint;
+        c.globalAlpha = alpha * (1 - cycle) * 0.85;
+        c.lineWidth = 1;
+        c.beginPath();
+        c.ellipse(cx, cy, r, ry, 0, 0, Math.PI * 2);
+        c.stroke();
+        if (cycle > 0.28) {
+          const r2 = Math.max(1, r - 3);
+          const ry2 = Math.max(1, Math.round(r2 * 0.45));
+          c.globalAlpha = alpha * (1 - cycle) * 0.5;
+          c.beginPath();
+          c.ellipse(cx, cy, r2, ry2, 0, 0, Math.PI * 2);
+          c.stroke();
+        }
+      }
+    }
+    c.restore();
+  }
+}
+
 export function boat(t: number) {
   const span = WORLD_W + 250,
     x = Math.round(-110 + Math.min(span, (t * 19) % (span + 6 * 19)));
-  return { x, y: Math.round(river(x) + 20 + Math.sin(t * 2) * 2), key: 'prop_sampan_v5' };
+  return {
+    x,
+    y: Math.round(river(x) + 20 + Math.sin(t * 2) * 2),
+    key: 'bamboo_raft_boatman_v12',
+    frame: Math.floor(t * 2.8) % 4,
+    row: 0,
+  };
 }

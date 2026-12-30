@@ -41,6 +41,7 @@ export interface RedHeaderDoc {
 
 import { V7_EXTRA_RED_HEADER_DOCS } from './v7RedHeaderDocs';
 import { V10_EXTRA_RED_HEADER_DOCS } from './v10CulturalRevEvents';
+import { V13_REFORM_RED_HEADER_DOCS } from './v13ReformAndFinalAssembly';
 
 const BASE_RED_HEADER_DOCS: RedHeaderDoc[] = [
   // ==================== 1. 1958年3月5日：广西僮族自治区成立 ====================
@@ -368,6 +369,7 @@ export const RED_HEADER_DOCS = [
   ...BASE_RED_HEADER_DOCS,
   ...V7_EXTRA_RED_HEADER_DOCS,
   ...V10_EXTRA_RED_HEADER_DOCS,
+  ...V13_REFORM_RED_HEADER_DOCS,
 ].sort((a,b) => a.triggerDate - b.triggerDate);
 
 /** 根据当前 YYYYMMDD 日期与已阅文号列表，按时间顺次返回应弹出的未阅红头文件 */

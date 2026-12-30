@@ -26,7 +26,9 @@ export const CAMPAIGN_CHAPTERS:CampaignChapterDef[]=[
   {id:'1976_spring',act:4,title:'丙辰寒春',seasons:[[1976,'spring']]},
   {id:'1976_autumn',act:4,title:'巨星陨落与转折',seasons:[[1976,'autumn'],[1976,'winter']]},
   {id:'1979_spring',act:5,title:'风向已变',seasons:[[1979,'spring']]},
+  {id:'1980_autumn',act:5,title:'七五试水',seasons:[[1980,'autumn']]},
   {id:'1981_autumn',act:5,title:'返城与处遗',seasons:[[1981,'autumn']]},
+  {id:'1982_autumn',act:5,title:'分田前夜',seasons:[[1982,'autumn']]},
   {id:'1983_act5',act:5,title:'终章分合',seasons:[[1983,'spring']]},
 ]
 export const featuredSeasons=CAMPAIGN_CHAPTERS.flatMap((chapter,chapterIndex)=>
@@ -56,7 +58,7 @@ export function politicalAt(
 ):PoliticalState {
   const {year,month,season,seasonStep}=getSolarTerm(index)
   const ym=year*100+month
-  const mourning=year===1976&&season==='autumn'&&seasonStep>=2&&seasonStep<=4
+  const mourning=year===1976&&season==='autumn'&&Boolean(flags.mao_passing_1976_announced)&&!flags.mao_memorial_1976_completed
   const turn=ym>197610||(ym===197610&&seasonStep===5)
   const climate:PoliticalClimateMode=year>=1979?'reform_transition':turn?'post_gang_turn':
     mourning?'national_mourning':year>=1974?'criticize_tail':ym>=197108?'lin_biao_shock':
@@ -90,6 +92,7 @@ export function politicalAt(
 
 export function enterTerm(s:GameState,index:number) {
   s.activeFestival=null
+  s.activeMourning=null
   s.timeOfDay='day'
   const t=getSolarTerm(index)
   const date=t.year*10000+t.month*100+t.day

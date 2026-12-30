@@ -83,6 +83,7 @@ export const TutorialOverlay: React.FC = () => {
   const game = useGameStore((s) => s.game);
   const tutorialStep = useGameStore((s) => s.tutorialStep);
   const assemblyModalOpen = useGameStore((s) => s.assemblyModalOpen);
+  const ledgerModalOpen = useGameStore((s) => s.ledgerModalOpen);
   const briefcaseOpen = useGameStore((s) => s.briefcaseOpen);
   const eventFeedback = useGameStore((s) => s.eventFeedback);
   const advanceTutorial = useGameStore((s) => s.advanceTutorial);
@@ -92,11 +93,13 @@ export const TutorialOverlay: React.FC = () => {
 
   const currentStep = TUTORIAL_STEPS.find((s) => s.step === tutorialStep);
 
-  // 当玩家在引导第 2 步已经打开代表大会、或引导第 4 步打开档案袋、或处于事件反馈时，不在沙盘层遮挡
+  // 当玩家在引导第 2 步已经打开代表大会、或引导第 4 步打开档案袋、或处于事件反馈/秋收账本时，不在沙盘层遮挡
   const hiddenByModal =
     !currentStep ||
     game.phase === 'title' ||
     game.phase === 'event_modal' ||
+    game.phase === 'autumn_ledger' ||
+    ledgerModalOpen ||
     Boolean(eventFeedback) ||
     (tutorialStep === 2 && assemblyModalOpen) ||
     (tutorialStep === 4 && briefcaseOpen);

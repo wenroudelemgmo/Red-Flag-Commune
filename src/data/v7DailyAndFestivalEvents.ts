@@ -47,6 +47,8 @@ interface V7EventSpec {
   choices: ChoiceSpec[];
 }
 
+import { V12_EXPANDED_FESTIVAL_BEATS } from './v12LiuDengAndFestivals';
+
 function buildV7Event(spec: V7EventSpec): GameEvent {
   const term = getSolarTermForYearSeason(spec.year, spec.season, spec.step);
   const choices: EventChoice[] = spec.choices.map(([label, hint, effect, outcomeText], i) => ({
@@ -70,7 +72,7 @@ function buildV7Event(spec: V7EventSpec): GameEvent {
     body: spec.body,
     choices,
     category: spec.category,
-    dialogueBeats: spec.dialogueBeats,
+    dialogueBeats: V12_EXPANDED_FESTIVAL_BEATS[spec.id] ?? spec.dialogueBeats,
   };
 
   if (spec.festivalType) {
@@ -402,7 +404,7 @@ export const V7_FESTIVAL_EVENTS: GameEvent[] = [
     title: '走过荒年后的头一场山歌锣鼓',
     body: [
       '一九六四年大寒，熬过艰难岁月的红旗山谷终于见了缓和。仓里稻谷渐实，各家灶台重新飘出腊味香，前阵子停学帮工的十几个村里丫头也刚背着补丁书包回到了村校课堂。',
-      '腊月年关将近，已经长成十八岁精神后生的阿禾从队部库房翻出尘封三年的大铜锣，拿稻草灰擦得黄澄澄锃亮，“哐哐哐”敲响了走过荒年后的头一场新春锣鼓。',
+      '腊月年关将近，已经长成十九岁精神后生的阿禾从队部库房翻出尘封三年的大铜锣，拿稻草灰擦得黄澄澄锃亮，“哐哐哐”敲响了走过荒年后的头一场新春锣鼓。',
       '晒谷场上大红灯笼高挂，刚复课的丫头们换上洗净的碎花褂子排开队形，清亮脆生的桂北彩调山歌一出口，围在坪边的老少乡亲眼眶都不由自主热了起来。',
     ],
     dialogueBeats: [
@@ -1011,6 +1013,7 @@ export const V7_DAILY_EVENTS: GameEvent[] = [
     step: 3,
     category: 'daily',
     venue: 'meal_meeting',
+    timeOfDay: 'dusk',
     speakerName: '莫秀英',
     speakerRole: '红旗大队妇女队长',
     portrait: '/assets/portraits/mo_xiuying.png',
@@ -1094,7 +1097,7 @@ export const V7_DAILY_EVENTS: GameEvent[] = [
     timeOfDay: 'dusk',
     body: [
       '一九六四年雨水，山谷里盼了两年的大喜事终于近在眼前——县电工队沿着河谷一路立起了涂满桐油的笔直杉木电线杆，高高架起的铜丝在春阳下闪着亮光。',
-      '离惊蛰正式合闸通电只剩半月，十八岁的阿禾带着一帮村里娃娃仰着脖子顺路数电线杆，围着顶上的雪白瓷瓶犯起了嘀咕：这细细的铜丝既不流溪水又不冒煤烟，电到底是怎么从里头钻出来转机器的？',
+      '离惊蛰正式合闸通电只剩半月，十九岁的阿禾带着一帮村里娃娃仰着脖子顺路数电线杆，围着顶上的雪白瓷瓶犯起了嘀咕：这细细的铜丝既不流溪水又不冒煤烟，电到底是怎么从里头钻出来转机器的？',
     ],
     dialogueBeats: [
       {
@@ -1322,7 +1325,7 @@ export const V7_DAILY_EVENTS: GameEvent[] = [
     portrait: '/assets/portraits/ahe_youth.png',
     title: '牛棚添了头小水牛犊！',
     body: [
-      '一九七一年雨水，春雨绵绵润透河谷。清晨刚过六点，二十五岁的阿禾顶着细雨一路小跑冲进大队部，裤腿溅满泥点却笑得满脸发亮——一队那头五七年便在河滩拉犁、熬过六〇年大荒的老黑母牛，昨晚后半夜顺顺当当下了一头毛茸茸的小水牛犊！',
+      '一九七一年雨水，春雨绵绵润透河谷。清晨刚过六点，二十六岁的阿禾顶着细雨一路小跑冲进大队部，裤腿溅满泥点却笑得满脸发亮——一队那头五七年便在河滩拉犁、熬过六〇年大荒的老黑母牛，昨晚后半夜顺顺当当下了一头毛茸茸的小水牛犊！',
       '大喜讯眨眼传遍村口，连修配组里正在准备迎手扶拖拉机进谷、天天摸扳手学开农机的几个小伙子，也扔下油布全跑去牛棚扒着木栅栏看热闹。',
     ],
     dialogueBeats: [
@@ -1397,9 +1400,9 @@ export const V7_DAILY_EVENTS: GameEvent[] = [
     speakerName: '黄阿满',
     speakerRole: '红旗大队老贫农代表',
     portrait: '/assets/portraits/huang_aman.png',
-    title: '寒露夜里，老农与支书的旱烟袋',
+    title: '霜降夜里，老农与支书的旱烟袋',
     body: [
-      '寒露过后半月，霜降前后的桂北秋夜格外冷清。九一三事件的密件与大会传达刚刚震动了整座山谷，曾高悬墙头的大标语悄然撤下，几个年轻社员收工后站在墙根底下议论纷纷，空气里漂着说不出的迷茫。',
+      '霜降夜里的桂北山谷格外冷清。九一三事件的密件与大会传达刚刚震动了整座山谷，曾高悬墙头的大标语悄然撤下，几个年轻社员收工后站在墙根底下议论纷纷，空气里漂着说不出的迷茫。',
       '五十岁的莫有成独自坐在晒谷场冰凉的青石阶上望着漆黑山影出神。七十四岁的老贫农黄阿满拄着竹拐杖缓缓走近，挨着他坐下，掏出铜锅旱烟袋划燃一根火柴，在微弱橘光里说出了一句朴素却重逾千斤的真理。',
     ],
     dialogueBeats: [
@@ -1531,12 +1534,12 @@ export const V7_DAILY_EVENTS: GameEvent[] = [
     ],
   }),
 
-  // -------------------- 12. 1983春：(1983, 'spring', 2) --------------------
+  // -------------------- 12. 1983春：(1983, 'spring', 3) --------------------
   buildV7Event({
     id: 'v7_daily_1983_banyan_farewell',
     year: 1983,
     season: 'spring',
-    step: 2,
+    step: 3,
     category: 'daily',
     venue: 'meal_meeting',
     speakerName: '莫有成',
@@ -1545,8 +1548,8 @@ export const V7_DAILY_EVENTS: GameEvent[] = [
     title: '二十六年，合账前的最后一次晒坪闲话',
     timeOfDay: 'dusk',
     body: [
-      '一九八三年惊蛰，春雷刚过，暖阳洒在晒谷场那棵枝繁叶茂的大榕树下。田埂上的丈量绳刚刚收起，离谷雨封存二十六年集体总账的日子越来越近。',
-      '六十二岁、两鬓花白的莫有成提着旧铁皮茶壶走了过来，石桌边已围坐着八十六岁白发苍苍的黄阿满、六十八岁背微驼却硬朗的梁福生、双鬓添霜的莫秀英、八十岁的老会计覃德全，还有从当年河滩吹笛放牛娃长成结实农机手的三十七岁大阿禾。',
+      '一九八三年春分，春和景明，暖阳洒在晒谷场那棵枝繁叶茂的大榕树下。惊蛰拉起的田埂丈量绳刚刚收起，离谷雨封存二十六年集体总账的日子越来越近。',
+      '六十二岁、两鬓花白的莫有成提着旧铁皮茶壶走了过来，石桌边已围坐着八十六岁白发苍苍的黄阿满、六十八岁背微驼却硬朗的梁福生、双鬓添霜的莫秀英、八十岁的老会计覃德全，还有从当年河滩吹笛放牛娃长成结实农机手的三十八岁大阿禾。',
       '一壶粗茶倒满六只粗瓷碗，二十六年的风雨、荒年、灯火与情分，在春风轻拂的老榕树荫下缓缓流淌开来。',
     ],
     dialogueBeats: [
@@ -1555,7 +1558,7 @@ export const V7_DAILY_EVENTS: GameEvent[] = [
         speakerRole: '红旗大队党支部书记',
         portrait: '/assets/portraits/mo_youcheng_elder.png',
         mood: 'normal',
-        text: '今儿惊蛰天暖，田埂丈量绳刚收，离合上最后一本集体总账也没几天了。难得咱们这帮老伙计凑齐了，大榕树下喝壶粗茶、晒晒春阳。',
+        text: '今儿春分天暖，惊蛰田埂丈量绳刚收，离合上最后一本集体总账也没几天了。难得咱们这帮老伙计凑齐了，大榕树下喝壶粗茶、晒晒春阳。',
       },
       {
         speakerName: '黄阿满',
@@ -1716,6 +1719,7 @@ export function getWeatherAwareBroadcastForTerm(opts: BroadcastTermOptions): str
     (opts.year === 1958 &&
       (opts.season === 'winter' || opts.season === 'spring' || opts.season === 'summer'));
   const isReformEra = opts.year >= 1979 || opts.climate === 'reform_transition';
+  const isContractEra = opts.year >= 1983;
   const orgUnit = isCoopEra ? '红旗社' : '红旗大队';
   const hqName = isCoopEra ? '社部' : '大队部';
   const isRain = opts.weatherState === 'monsoon_rain' || opts.weatherState === 'typhoon_gust';
@@ -1786,11 +1790,20 @@ export function getWeatherAwareBroadcastForTerm(opts: BroadcastTermOptions): str
         opts.solarTermIndex,
       );
     }
-    if (isReformEra) {
+    if (isContractEra) {
       return pickByIndex(
         [
           '雨天急报：各承包户抓紧抢收晒席、用桐油布压石苫盖谷垛，管水小组立即巡查干渠渡槽防洪排涝！',
           '风雨交加，请各户关严粮垛防返潮霉变、清通田间排水沟，农机具及时入棚苫盖避雨！',
+        ],
+        opts.solarTermIndex,
+      );
+    }
+    if (isReformEra) {
+      return pickByIndex(
+        [
+          '雨天急报：各生产队与作业组抓紧抢收晒席、用桐油布压石苫盖谷垛，管水员立即巡查干渠渡槽防洪排涝！',
+          '风雨交加，请各队关严仓门防返潮霉变、清通田间排水沟，大队农机具及时入棚苫盖避雨！',
         ],
         opts.solarTermIndex,
       );
@@ -1816,11 +1829,20 @@ export function getWeatherAwareBroadcastForTerm(opts: BroadcastTermOptions): str
         opts.solarTermIndex,
       );
     }
-    if (isReformEra) {
+    if (isContractEra) {
       return pickByIndex(
         [
           '旱情播报：管水小组按契约轮次开闸分水，各承包户守闸护苗、保墒抗旱，严禁私自截断共用水渠！',
           '春旱提醒：抽水机错峰提水补灌，优先保住河谷与缓坡秧田底墒，渠尾弱户按轮次照常分水！',
+        ],
+        opts.solarTermIndex,
+      );
+    }
+    if (isReformEra) {
+      return pickByIndex(
+        [
+          '旱情播报：管水员按各队轮灌次序开闸分水，各生产队作业组守闸护苗、保墒抗旱，严禁私自截断共用水渠！',
+          '春旱提醒：抽水机错峰提水补灌，优先保住河谷与缓坡秧田底墒，二队渠尾按班次照常分水！',
         ],
         opts.solarTermIndex,
       );
@@ -1939,12 +1961,21 @@ export function getWeatherAwareBroadcastForTerm(opts: BroadcastTermOptions): str
   }
 
   if (opts.season === 'spring') {
+    if (isContractEra) {
+      return pickByIndex(
+        [
+          '春耕丈量与管水提醒：干支渠轮灌与共用机耕道归集体统筹，相邻田块提倡预约手扶机连片代耕！',
+          '春播广播：三队高坡抢墒点播春玉米红薯，四队管护油桐八角春梢，水库岁修与五保供养按约核验！',
+        ],
+        opts.solarTermIndex,
+      );
+    }
     if (isReformEra) {
       return pickByIndex(
         [
-          '传达十一届三中全会精神：国家提高夏粮统购价格，各户科学浸种育秧、联产计酬抓稳春耕！',
-          '春耕丈量与管水提醒：干支渠轮灌与共用机耕道归集体统筹，相邻田块提倡预约手扶机连片代耕！',
-          '春播广播：三队高坡抢墒点播春玉米红薯，四队管护油桐八角春梢，鼓励正当发展多种经营！',
+          '传达十一届三中全会精神：国家提高夏粮统购价格，各生产队科学浸种育秧、联产到组抓稳春耕！',
+          '春耕广播：干支渠轮灌与农机代耕由大队统一调度，三队高坡抢墒点播玉米红薯，四队管护油桐八角春梢！',
+          '集体家底摸底公示中：各队按实际地力排定春耕责任与超产奖励，鼓励正当发展多种经营！',
         ],
         opts.solarTermIndex,
       );
@@ -2043,6 +2074,15 @@ export function getWeatherAwareBroadcastForTerm(opts: BroadcastTermOptions): str
   }
 
   // opts.season === 'autumn' && clear
+  if (opts.year === 1980 && isReformEra) {
+    return pickByIndex(
+      [
+        '秋收通知：趁晴抢晒晚稻干谷归仓，各队核清统购超购售粮收据与作业组联产实账，按时过双联秤！',
+        '大队广播：青石干渠轮灌与农机保养由大队统一调度，四队油桐八角有序采收过磅，秋后账册公开张榜！',
+      ],
+      opts.solarTermIndex,
+    );
+  }
   if (opts.year === 1981 && isReformEra) {
     return pickByIndex(
       [
@@ -2052,11 +2092,29 @@ export function getWeatherAwareBroadcastForTerm(opts: BroadcastTermOptions): str
       opts.solarTermIndex,
     );
   }
-  if (isReformEra) {
+  if (opts.year === 1982 && isReformEra) {
+    return pickByIndex(
+      [
+        '秋收与清产广播：趁秋晴抢晒晚稻归仓，各队同步核对固定财产卡片、干渠清淤责任与五保供养底册！',
+        '大队广播：贯彻落实中央一号文件与广西两项试行办法，专业承包、联产到组与护渠护林各守章程！',
+      ],
+      opts.solarTermIndex,
+    );
+  }
+  if (isContractEra) {
     return pickByIndex(
       [
         '秋高气爽，各承包户抓紧晴好天翻晒晚稻、晒干归仓；大队电碾磨坊错峰开放，公粮提留按契约过秤结清！',
         '集体家底与秋收清账公示中：水库清淤与五保供养按约核验，四队油桐八角有序采收过磅！',
+      ],
+      opts.solarTermIndex,
+    );
+  }
+  if (isReformEra) {
+    return pickByIndex(
+      [
+        '秋高气爽，各生产队与作业组抓紧晴好天翻晒晚稻归仓；大队电碾磨坊错峰开放，公粮统购按实过秤结清！',
+        '秋收清账公示中：水库干渠岁修、农机保养与五保供养由大队统筹核验，四队油桐八角有序采收过磅！',
       ],
       opts.solarTermIndex,
     );

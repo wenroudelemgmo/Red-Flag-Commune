@@ -231,7 +231,9 @@ const CHARACTER_KEY_ALIASES: Record<string, string> = {
   mo_youcheng: 'mo_youcheng',
   mo_youcheng_stern: 'mo_youcheng',
   mo_youcheng_1966: 'mo_youcheng',
+  mo_youcheng_1966_stern: 'mo_youcheng',
   mo_youcheng_elder: 'mo_youcheng',
+  mo_youcheng_elder_stern: 'mo_youcheng',
   莫有成: 'mo_youcheng',
 
   liang_fusheng: 'liang_fusheng',
@@ -243,22 +245,27 @@ const CHARACTER_KEY_ALIASES: Record<string, string> = {
   覃德全: 'qin_dequan',
 
   huang_yuezhen: 'huang_yuezhen',
+  huang_yuezhen_elder: 'huang_yuezhen',
   黄月珍: 'huang_yuezhen',
 
   luo_anhe: 'luo_anhe',
   罗安和: 'luo_anhe',
 
   wei_shugen: 'wei_shugen',
+  wei_shugen_elder: 'wei_shugen',
   韦树根: 'wei_shugen',
 
   lu_guilan: 'lu_guilan',
+  lu_guilan_elder: 'lu_guilan',
   陆桂兰: 'lu_guilan',
 
   pan_shoushan: 'pan_shoushan',
   pan_shoushan_angry: 'pan_shoushan',
+  pan_shoushan_elder: 'pan_shoushan',
   潘寿山: 'pan_shoushan',
 
   meng_qingyun: 'meng_qingyun',
+  meng_qingyun_elder: 'meng_qingyun',
   蒙庆云: 'meng_qingyun',
 
   huang_aman: 'huang_aman',
@@ -271,10 +278,12 @@ const CHARACTER_KEY_ALIASES: Record<string, string> = {
 
   qin_guoxing: 'qin_guoxing',
   qin_guoxing_activist: 'qin_guoxing',
+  qin_guoxing_elder: 'qin_guoxing',
   覃国兴: 'qin_guoxing',
 
   liang_chunlian: 'liang_chunlian',
   barefoot_doctor_lian: 'liang_chunlian',
+  barefoot_doctor_lian_elder: 'liang_chunlian',
   梁春莲: 'liang_chunlian',
 
   ahe: 'ahe',
@@ -307,6 +316,7 @@ const CHARACTER_KEY_ALIASES: Record<string, string> = {
   lu_mingde_stern: 'lu_mingde',
   lu_mingde_confident: 'lu_mingde',
   lu_mingde_sweat: 'lu_mingde',
+  lu_mingde_elder: 'lu_mingde',
   陆明德: 'lu_mingde',
 
   wei_shangyi: 'wei_shangyi',
@@ -322,6 +332,8 @@ const CHARACTER_KEY_ALIASES: Record<string, string> = {
 
 const EXPRESSIVE_PORTRAIT_BASENAMES = new Set([
   'mo_youcheng_stern',
+  'mo_youcheng_1966_stern',
+  'mo_youcheng_elder_stern',
   'zhou_workteam_stern',
   'zhou_workteam_nod',
   'county_secretary_stern',
@@ -396,21 +408,41 @@ export function resolveCharacterPortrait(
     mood === 'shocked' ||
     mood === 'broken';
 
+  const isElder = year >= 1979 || opts?.climate === 'reform_transition';
+  const isMidEra =
+    (year >= 1966 && year <= 1978) ||
+    opts?.climate === 'red_guard_storm' ||
+    opts?.climate === 'lin_biao_shock' ||
+    opts?.climate === 'criticize_tail' ||
+    opts?.climate === 'national_mourning' ||
+    opts?.climate === 'post_gang_turn';
+
   switch (key) {
     case 'wei_shugen':
-      return '/assets/portraits/wei_shugen.png';
+      return isElder
+        ? '/assets/portraits/wei_shugen_elder.png'
+        : '/assets/portraits/wei_shugen.png';
     case 'lu_guilan':
-      return '/assets/portraits/lu_guilan.png';
+      return isElder
+        ? '/assets/portraits/lu_guilan_elder.png'
+        : '/assets/portraits/lu_guilan.png';
     case 'meng_qingyun':
-      return '/assets/portraits/meng_qingyun.png';
+      return isElder
+        ? '/assets/portraits/meng_qingyun_elder.png'
+        : '/assets/portraits/meng_qingyun.png';
     case 'luo_anhe':
       return '/assets/portraits/luo_anhe.png';
     case 'liang_chunlian':
-      return '/assets/portraits/barefoot_doctor_lian.png';
+      return isElder
+        ? '/assets/portraits/barefoot_doctor_lian_elder.png'
+        : '/assets/portraits/barefoot_doctor_lian.png';
     case 'huang_yuezhen':
-      return '/assets/portraits/huang_yuezhen.png';
+      return isElder
+        ? '/assets/portraits/huang_yuezhen_elder.png'
+        : '/assets/portraits/huang_yuezhen.png';
 
     case 'pan_shoushan':
+      if (isElder) return '/assets/portraits/pan_shoushan_elder.png';
       if (explicitExpr === 'pan_shoushan_angry' || mood === 'angry') {
         return '/assets/portraits/pan_shoushan_angry.png';
       }
@@ -426,56 +458,53 @@ export function resolveCharacterPortrait(
       return '/assets/portraits/chen_zhiqing.png';
 
     case 'qin_guoxing':
+      if (isElder) return '/assets/portraits/qin_guoxing_elder.png';
       if (year >= 1966 && year <= 1978) {
         return '/assets/portraits/qin_guoxing_activist.png';
       }
       return '/assets/portraits/qin_guoxing.png';
 
-    case 'mo_youcheng':
-      if (
+    case 'mo_youcheng': {
+      const wantsStern =
         explicitExpr === 'mo_youcheng_stern' ||
-        mood === 'hit' ||
-        mood === 'knockout' ||
-        mood === 'slam' ||
-        ((mood === 'stern' || mood === 'angry') && year < 1979)
-      ) {
-        return '/assets/portraits/mo_youcheng_stern.png';
+        explicitExpr === 'mo_youcheng_1966_stern' ||
+        explicitExpr === 'mo_youcheng_elder_stern' ||
+        isSternOrAngry;
+      if (isElder) {
+        return wantsStern
+          ? '/assets/portraits/mo_youcheng_elder_stern.png'
+          : '/assets/portraits/mo_youcheng_elder.png';
       }
-      if (year >= 1979 || opts?.climate === 'reform_transition') {
-        return '/assets/portraits/mo_youcheng_elder.png';
+      if (isMidEra) {
+        return wantsStern
+          ? '/assets/portraits/mo_youcheng_1966_stern.png'
+          : '/assets/portraits/mo_youcheng_1966.png';
       }
-      if (
-        (year >= 1966 && year <= 1978) ||
-        opts?.climate === 'red_guard_storm' ||
-        opts?.climate === 'lin_biao_shock' ||
-        opts?.climate === 'criticize_tail' ||
-        opts?.climate === 'national_mourning' ||
-        opts?.climate === 'post_gang_turn'
-      ) {
-        return '/assets/portraits/mo_youcheng_1966.png';
-      }
-      return '/assets/portraits/mo_youcheng.png';
+      return wantsStern
+        ? '/assets/portraits/mo_youcheng_stern.png'
+        : '/assets/portraits/mo_youcheng.png';
+    }
 
     case 'liang_fusheng':
-      if (year >= 1979 || opts?.climate === 'reform_transition') {
+      if (isElder) {
         return '/assets/portraits/liang_fusheng_elder.png';
       }
       return '/assets/portraits/liang_fusheng.png';
 
     case 'qin_dequan':
-      if (year >= 1979 || opts?.climate === 'reform_transition') {
+      if (isElder) {
         return '/assets/portraits/qin_dequan_elder.png';
       }
       return '/assets/portraits/qin_dequan.png';
 
     case 'mo_xiuying':
-      if (year >= 1979 || opts?.climate === 'reform_transition') {
+      if (isElder) {
         return '/assets/portraits/mo_xiuying_elder.png';
       }
       return '/assets/portraits/mo_xiuying.png';
 
     case 'huang_aman':
-      if (year >= 1979 || opts?.climate === 'reform_transition') {
+      if (isElder) {
         return '/assets/portraits/huang_aman_elder.png';
       }
       return '/assets/portraits/huang_aman.png';
@@ -497,6 +526,7 @@ export function resolveCharacterPortrait(
       return '/assets/portraits/county_secretary.png';
 
     case 'lu_mingde':
+      if (isElder) return '/assets/portraits/lu_mingde_elder.png';
       if (
         explicitExpr === 'lu_mingde_stern' ||
         explicitExpr === 'lu_mingde_confident' ||
@@ -595,6 +625,7 @@ export function resolveEventSceneBanner(
     opts.halfMastMourning ||
     opts.climate === 'national_mourning' ||
     id === 'v7_pol_1976_mao_passing' ||
+    id === 'v12_mourning_1976_memorial' ||
     /九月九日|哀乐|逝世|追悼/.test(title)
   ) {
     return '/assets/scenes/event_mourning_1976.png';
@@ -608,6 +639,16 @@ export function resolveEventSceneBanner(
   ) {
     return '/assets/scenes/event_cinema_night_1975.png';
   }
+
+  if (id === 'v13_mass_1980_contract_pilot') return '/assets/scenes/event_v13_1980_contract_debate.png';
+  if (id === 'v13_mass_1982_split_eve') return '/assets/scenes/event_v13_1982_eve_assembly.png';
+  if (id === 'v13_final_1983_mass_assembly') return '/assets/scenes/event_v13_1983_final_assembly.png';
+  if (id.startsWith('v12_mass_')) return '/assets/scenes/event_v12_night_debate.png';
+  if (id === 'v12_daily_1964_pig_farm' || id === 'v12_era_1964_pig_farm') return '/assets/scenes/event_v12_pig_farm.png';
+  if (id.startsWith('v12_ld_')) return '/assets/scenes/event_v12_liu_deng_wall.png';
+  if (ev.festivalType === 'spring_festival') return '/assets/scenes/event_v12_spring_festival.png';
+  if (ev.festivalType === 'august_first' || id === 'v12_fest_1972_double_rush_victory') return '/assets/scenes/event_v12_august_first.png';
+  if (ev.festivalType === 'mid_autumn_harvest' || id === 'v12_fest_1981_lianhua_mid_autumn') return '/assets/scenes/event_v12_mid_autumn.png';
 
   // 3) 其他节庆联欢与粉碎四人帮锣鼓欢庆
   if (

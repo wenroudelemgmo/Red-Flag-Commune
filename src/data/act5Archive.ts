@@ -103,7 +103,7 @@ export const ACT5_CUT1_LAND_SPLIT = {
     {
       speakerName: '黄月珍',
       speakerRole: '红旗大队粮仓保管员',
-      portrait: '/assets/portraits/huang_yuezhen.png',
+      portrait: '/assets/portraits/huang_yuezhen_elder.png',
       quote:
         '“按户签完《分田丈量底册》，往后秋收打下的稻谷各自挑回自家谷仓。大队中心仓只收公粮和提留，我这串挂了二十六年的铜钥匙，头一回觉得轻得发慌。”',
     },
@@ -133,15 +133,15 @@ export const ACT5_CUT2_FACTORY_DISPOSAL: {
   voices: [
     {
       speakerName: '陈文静',
-      speakerRole: '红旗大队农机修配厂技术骨干',
+      speakerRole: '原下乡知青 · 县农机技术站挂职干部',
       portrait: '/assets/portraits/chen_zhiqing_mature.png',
       quote:
-        '“莫支书，车间里那台车床和电焊机，是六九年我们跟本地十来个青年一肩一担抬进山坳、靠修锄头打零件一点一点换回来的。卖掉分到每户头上不过几十块钱，一转眼就花光了；可要承包给个人，账目不公开、大修谁掏钱，白纸黑字若写不死，不出三年工厂名在实亡！”',
+        '“莫支书，车间里那台车床和电焊机，是六九年我们跟本地十来个青年一肩一担抬进山坳、靠修锄头打零件一点一点换回来的。我七九年进城深造、今年毕业主动调回县农机站挂职，就是放心不下咱村这摊家业！卖掉分到每户头上不过几十块钱，一转眼就花光了；可要承包给个人，账目不公开、大修谁掏钱，白纸黑字若写不死，不出三年工厂名在实亡！”',
     },
     {
       speakerName: '覃国兴',
       speakerRole: '红旗大队机耕班负责人',
-      portrait: '/assets/portraits/qin_guoxing.png',
+      portrait: '/assets/portraits/qin_guoxing_elder.png',
       quote:
         '“只要大队公积金家底够厚、厂子本身能接得住活、大伙儿信得过咱们这本公账，田归各户种、机耕和电碾由集体统一排班收费，既替弱户留了活路，也让山里娃有个学手艺挣工资的去处。”',
     },
@@ -214,11 +214,18 @@ export const ACT5_CUT3_WELFARE_DIRECTIVES: {
         '“这三十位五保老人里，有五七年挑土修塘闪过腰的老光棍，也有儿子早年没了的孤寡阿婆。从前合作社章程第五十三条保着他们一口热饭，如今公益金清了零，白纸黑字不把送粮照护落到人头上，这个冬天他们怎么熬？”',
     },
     {
+      speakerName: '梁春莲',
+      speakerRole: '红旗大队赤脚医生',
+      portrait: '/assets/portraits/barefoot_doctor_lian_elder.png',
+      quote:
+        '“合作医疗室这排木药柜我守了二十六年，哪家老人犯老慢支、哪家娃娃半夜容易发急烧，摸黑伸手都能找着药格。工分补贴停了，我也没指望集体白养我一辈子；可三更半夜听见乡亲敲柴门喊‘梁医生救娃’，我实在舍不得熄掉这盏药灯。只要给大伙儿留个抓药看病的口子，自负盈亏我也愿守下去。”',
+    },
+    {
       speakerName: '黄阿满',
       speakerRole: '红旗大队老贫农代表',
       portrait: '/assets/portraits/huang_aman_elder.png',
       quote:
-        '“还有咱们那条青石干渠和梁春莲守了二十年的卫生室！渠不清淤，不出三年尾田就得断水；卫生室关了门，夜里娃儿发高烧、产妇难产，大黑天往哪儿抬担架？”',
+        '“还有咱们那条青石干渠！从五七年挖到八三年，两千四百人扛石砌坎才把水引到二队渠尾、三队高坡。往后没了冬修派工班，要是连清淤管水也没个硬章程，不出三年汛期泥沙就得把干渠堵死，到那时上下游抢水打架，寒露风一来谁来担这个责？”',
     },
   ],
   items: {
@@ -314,7 +321,7 @@ export const ACT5_CUT4_FINAL_ASSEMBLY: {
     {
       speakerName: '韦树根',
       speakerRole: '一队强劳力户代表',
-      portrait: '/assets/portraits/wei_shugen.png',
+      portrait: '/assets/portraits/wei_shugen_elder.png',
       quote:
         '“莫支书，大伙儿一块干了二十六年，谁偷过懒谁流过汗咱心里都有数！我家五个全劳力，从前天天早起半个时辰下地，到头来分红还得等大队拉平。如今包干到户，交够国家的、留足集体的，剩下全是自家饭锅里的！我不是不顾大伙儿，柴油价贵、水渠要修我都认摊钱——可地，我要彻底包回自家手上自己干！”',
     },
@@ -334,15 +341,15 @@ export const ACT5_CUT4_FINAL_ASSEMBLY: {
     },
     {
       speakerName: '陈文静',
-      speakerRole: '当年下乡知青 · 农中教员兼修配厂骨干',
+      speakerRole: '原下乡知青 · 县农机技术站挂职干部',
       portrait: '/assets/portraits/chen_zhiqing_mature.png',
       quote:
-        '“六八年冬天我背着一本算术书走进红旗村，如今整整十五年，我的家早就扎在这儿了。农中带出来的几十个孩子会画图、会修机、会记复式账——如果把厂子和机耕班留住，实行统分结合，山里的年轻人不用背井离乡也能靠手艺养家；要是今天把厂卖散了，不出几年，这些识字的娃怕是要全走出大山去谋生了。”',
+        '“六八年冬天我背着一本算术书走进红旗村，七九年考学进城深造、八一年回村与大家重唱山歌，今年毕业主动申请调回县农机技术站挂职返乡协助红旗村。农中带出来的几十个孩子会画图、会修机、会记复式账——如果把厂子和机耕班留住，实行统分结合，山里的年轻人不用背井离乡也能靠手艺养家；要是今天把厂卖散了，不出几年，这些识字的娃怕是要全走出大山去谋生了。”',
     },
     {
       speakerName: '潘寿山',
       speakerRole: '三队老队长',
-      portrait: '/assets/portraits/pan_shoushan.png',
+      portrait: '/assets/portraits/pan_shoushan_elder.png',
       quote:
         '“我守了三队九百亩石堰梯田一辈子。包产到户，各家锄自家地里的草肯定比大呼隆干净；可一场山洪下来冲垮二十丈石堰，靠一户人家几把锄头，累死在坡上也砌不回去！田分人手、水电农机留个主心骨，才对得起这片山。”',
     },

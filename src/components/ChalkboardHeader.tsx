@@ -45,7 +45,18 @@ export const ChalkboardHeader: React.FC = () => {
   const term = getSolarTerm(game.solarTermIndex);
   const broadcast = getWeatherAwareBroadcast(game);
   const displayTitle = `${game.year}年${SEASON_CN[game.season]} · ${term.name}`;
-  const displayDate = game.phase==='commune_transition' ? game.communeTransition.transitionDate
+  const memorial = game.phase==='mourning_scene';
+  const nightDebate =
+    (game.phase==='event_modal' && Boolean(game.activeEvent?.id?.startsWith('v12_mass_') || game.activeEvent?.id?.startsWith('v13_mass_') || game.activeEvent?.id === 'v13_final_1983_mass_assembly')) ||
+    eventFeedback?.eventId === 'v13_final_1983_mass_assembly' ||
+    Boolean(eventFeedback?.eventId?.startsWith('v12_mass_')) ||
+    Boolean(eventFeedback?.eventId?.startsWith('v13_mass_'));
+  const endMourningScene = useGameStore(s => s.endMourningScene);
+  const awaitingMemorial = game.year===1976 && game.season==='autumn' && game.political?.halfMastMourning;
+  const displayDate = memorial ? game.activeMourning?.dateLabel ?? '1976年9月18日'
+    : game.phase==='event_modal' && game.activeEvent?.dateLabel ? game.activeEvent.dateLabel
+    : awaitingMemorial ? '1976年9月9日'
+    : game.phase==='commune_transition' ? game.communeTransition.transitionDate
     : game.phase==='cadre_debate' ? game.debate?.dateLabel : term.dateLabel;
 
   const weatherInfo = WEATHER_CN[game.weatherState] ?? WEATHER_CN.clear;
@@ -88,19 +99,29 @@ export const ChalkboardHeader: React.FC = () => {
 
   return (
     <header className="notice" data-tutorial="chalkboard">
-      {game.phase !== 'festival_scene' && (broadcast || game.activeFestival) && (
+      {memorial && !eventFeedback && (
+        <div style={{position:'absolute',top:'100%',left:'50%',transform:'translateX(-50%)',background:'#24282a',
+          color:'#faf7ef',border:'3px double #c9c7bd',padding:'8px 16px',display:'flex',alignItems:'center',
+          gap:8,width:'max-content',maxWidth:'96vw',pointerEvents:'auto',flexWrap:'wrap',justifyContent:'center',
+          fontSize:'clamp(13px, 3vw, 16px)',whiteSpace:'normal',height:'auto'}}>
+          <strong>{game.activeMourning?.title}</strong>
+          <button style={{border:'1px solid #d4d2ca',padding:'6px 12px',background:'#edeae1',color:'#252728'}}
+            onClick={endMourningScene}>礼毕撤台，恢复秋收</button>
+        </div>
+      )}
+      {!memorial && !nightDebate && game.phase !== 'festival_scene' && (broadcast || game.activeFestival) && (
         <div className="village-radio pointer-events-none" role="status">
           {game.activeFestival && !game.political?.halfMastMourning && <strong>节日庆典 · {game.activeFestival.title}</strong>}
           {broadcast && <span>高音喇叭广播　{broadcast}</span>}
         </div>
       )}
-      {cue && isRunningPhase && <aside className="almanac" key={displayTitle}><strong>{term.name}</strong>{cue}</aside>}
+      {cue && isRunningPhase && !awaitingMemorial && <aside className="almanac" key={displayTitle}><strong>{term.name}</strong>{cue}</aside>}
       <div className="calendar">
-        <strong key={displayTitle}>{term.name}</strong>
+        <strong key={displayTitle}>{awaitingMemorial ? '白露' : term.name}</strong>
         <div title={game.provinceTitle+' · '+game.brigadeName+' · '+term.farmingCue}>
-          <b>{game.year}年{SEASON_CN[game.season]} · {effectiveTimeOfDay === 'day' ? weatherInfo.label :
-            <span data-time={effectiveTimeOfDay}>{effectiveTimeOfDay === 'dusk' ? '傍晚暮色' : nightLabel}</span>}</b>
-          <small>{displayDate}　{isRunningPhase ? (game.speed?'出工中':'暂歇') : ['第一幕','第二幕','第三幕','第四幕','终章'][game.act-1]}</small>
+          <b>{awaitingMemorial ? displayDate : <>{game.year}年{SEASON_CN[game.season]} · {effectiveTimeOfDay === 'day' ? weatherInfo.label :
+            <span data-time={effectiveTimeOfDay}>{effectiveTimeOfDay === 'dusk' ? '傍晚暮色' : nightLabel}</span>}</>}</b>
+          <small>{awaitingMemorial ? '下半旗志哀' : displayDate}　{isRunningPhase ? (game.speed?'出工中':'暂歇') : ['第一幕','第二幕','第三幕','第四幕','终章'][game.act-1]}</small>
           <progress value={termPct} max="100" aria-label="节气进度"/>
         </div>
       </div>

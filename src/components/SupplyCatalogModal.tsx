@@ -37,12 +37,12 @@ export const SupplyCatalogModal: React.FC = () => {
   if (!open) return null;
 
   const currentItems = SUPPLY_CATALOG.filter(
-    (item) => game.act < 5 && item.unlockEra <= game.industrialEra && item.unlockYear <= game.year,
+    (item) => game.year < 1983 && item.unlockEra <= game.industrialEra && item.unlockYear <= game.year,
   );
   const visibleInfraEntries = Object.values(game.nodes)
     .map((node) => {
       const bp = getNextBlueprint(node);
-      const availableBp = game.act<5 && bp && bp.requiredEra <= game.industrialEra ? bp : null;
+      const availableBp = game.year<1983 && bp && bp.requiredEra <= game.industrialEra ? bp : null;
       return { node, bp, availableBp };
     })
     .filter(
@@ -76,7 +76,7 @@ export const SupplyCatalogModal: React.FC = () => {
             { id: 'infra', label: '农田水利与基建', icon: Hammer },
             { id: 'supply', label: '供销社物资名录', icon: Store },
             { id: 'journal', label: '大队日常记事簿', icon: ScrollText },
-          ].filter(tab=>game.act<5 || tab.id!=='supply').map((tab) => {
+          ].filter(tab=>game.year<1983 || tab.id!=='supply').map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
@@ -210,8 +210,8 @@ export const SupplyCatalogModal: React.FC = () => {
                   {game.industrialEra>=3 && ` · 拖拉机 ${p.tractor} · 水泥 ${p.cement}`}</p>
                 <p>在册物资　农具 {m.improvedPlows} · 水车 {m.waterwheels} 架
                   {game.year>=1958 && ` · 化肥 ${+m.fertilizerStockTons.toFixed(2)} 吨`}
-                  {game.industrialEra>=2 && ` · 抽水机 ${m.dieselPumps} · 电碾 ${Number(m.electricMill)} · 脱粒机 ${m.threshers}`}
-                  {game.industrialEra>=3 && ` · 拖拉机 ${m.handTractors} 台 · 水泥 ${m.cementStockTons} 吨`}</p>
+                  {game.industrialEra>=2 && ` · 柴油泵 ${m.dieselPumps} · 电动水泵 ${m.electricPumps} · 电碾 ${Number(m.electricMill)} · 脱粒机 ${m.threshers}`}
+                  {game.industrialEra>=3 && ` · 手扶拖拉机 ${m.handTractors} 台 · 中型拖拉机 ${m.mediumTractors} 台 · 水泥 ${m.cementStockTons} 吨`}</p>
               </div>
 
               <div className="space-y-2">
@@ -222,15 +222,18 @@ export const SupplyCatalogModal: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   {currentItems.map((item) => {
                     const id=item.id, tractor=id.endsWith('tractor'), cement=id.endsWith('cement');
-                    const capital = item.category==='machinery'||cement;
+                    const bulkMixed = id === 'sup_bulk_fertilizer_cement';
+                    const capital = item.category==='machinery' || (cement && !bulkMixed);
+                    const generalCashCents = Math.round((a.productionFeeFundYuan+a.pendingDistributionCashYuan)*100);
                     const reason = id==='sup_electric_mill' && m.electricMill ? '已经安装'
                       : tractor && game.nodes.slot_industry.level<2 ? '须先建成机电加工坊'
                       : item.requiresPermit && ((tractor && !p.tractor) || (cement && !p.cement) ||
                         (item.category==='fertilizer' && !p.fertilizer) || (id.endsWith('pump') && !p.pump) ||
                         (id==='sup_double_plow' && !game.storyFlags.plow_permit) || (id==='sup_electric_mill' && !p.electricMill) ||
                         (id==='sup_resale_grain' && (game.storyFlags.resale_frozen || game.granary.resaleQuotaAvailableJin<5000))) ? '批条不足'
+                      : bulkMixed ? (a.publicAccumulationYuan<180 ? '公积金不足' : generalCashCents<50000 ? '周转款不足' : '')
                       : capital ? a.publicAccumulationYuan<item.priceYuan ? '公积金不足' : ''
-                      : Math.round((a.productionFeeFundYuan+a.pendingDistributionCashYuan)*100)<item.priceYuan*100 ? '周转款不足' : '';
+                      : generalCashCents<item.priceYuan*100 ? '周转款不足' : '';
                     return (
                     <div
                       key={item.id}
@@ -247,7 +250,7 @@ export const SupplyCatalogModal: React.FC = () => {
                         {item.description}
                       </p>
                       <div className="mt-2 text-xs text-[#2F6846] font-bold flex items-center justify-between">
-                        {capital?'公积金':'待分款、生产费'} · {item.requiresPermit?'凭批条':'凭介绍信'}
+                        {bulkMixed?'公积金¥180 + 周转款¥500':capital?'公积金':'待分款、生产费'} · {item.requiresPermit?'凭批条':'凭介绍信'}
                         <button disabled={!!reason} className="btn-red-seal px-3 py-2 disabled:opacity-60"
                           onClick={()=>transact(()=>purchase(item.id),tractor?'tractor_soft':'stamp')}>{reason || '凭条购置'}</button>
                       </div>

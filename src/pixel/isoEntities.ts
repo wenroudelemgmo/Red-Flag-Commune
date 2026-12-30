@@ -1,6 +1,6 @@
 import type { GameState, MapNodeId } from '../engine/types';
 import { art } from './isoSprites';
-import { DOOR_ANCHORS, DRYING_MATS, ROAD_EDGES, ROAD_NODES, fields, north, roadPoints, eraFlags, plowing, meadow, wet, RIVERBANK_FESTIVAL, shed, buildings, bounds, pointInDryingMat, type XY } from './isoWorld';
+import { DOOR_ANCHORS, activeMats, DRYING_MATS, ROAD_EDGES, ROAD_NODES, fields, north, roadPoints, eraFlags, plowing, meadow, wet, RIVERBANK_FESTIVAL, shed, buildings, bounds, pointInDryingMat, pigPenPoint, type XY } from './isoWorld';
 import { dimensions } from './spriteDimensions';
 
 const graph = new Map<string, Map<string, XY[]>>();
@@ -32,13 +32,14 @@ const homes = DOOR_ANCHORS.filter((d) => d.kind === 'house').map((d) => d.roadNo
 const hq = 'door_hq_granary',
   school = 'door_slot_education',
   clinic = 'door_slot_medical';
+import {terraceAccess} from './isoWorld';
 const plots: Record<string, number[]> = {
-  paddyW: [14, 15, 16],
-  paddyE: [17, 18, 19],
-  slope: [7],
-  slopeBank: [8, 9, 10],
-  terrace: [3, 4],
-  caneBank: [11, 12, 13],
+  paddyW: [17,18,19,20,21],
+  paddyE: [22,23,24,25,26],
+  slope: [8],
+  slopeBank: [9,10,11,12],
+  terrace: [0,1,2,3,4,5,6,7],
+  caneBank: [13,14,15,16],
 };
 const sites: Partial<Record<MapNodeId, string>> = {
   water_reservoir: 'dam',
@@ -69,6 +70,7 @@ export type Agent = {
   home: string;
   site: boolean;
   delivery?: boolean;
+  returningDelivery?: boolean;
   season: GameState['season'];
   weatherState: GameState['weatherState'];
   year: number;
@@ -77,6 +79,7 @@ export type Agent = {
   breath: number;
   restPose: number;
   strip?: number;
+  fieldWorker?: boolean;
   gathering?: boolean;
   festivalKind?: 'gong' | 'drum' | 'lantern' | 'clap' | 'militia' | 'tea' | 'seated_back' |
     'seated_cheer' | 'kid_cheer' | 'elder' | 'mingle' | 'zhiqing' | 'cadre_shed' | 'projectionist';
@@ -91,28 +94,59 @@ export type Agent = {
     resume: string;
   };
 };
+export const NON_HUMAN_ROLES = new Set([
+  'chick', 'chicken', 'cat', 'dog', 'duck', 'swim', 'buffalo', 'pig', 'tractor', 'plow',
+]);
+export const isHumanAgent = (a: Agent) => !NON_HUMAN_ROLES.has(a.role);
+export const isFieldWorker = (a: Agent) =>
+  isHumanAgent(a) &&
+  a.role !== 'crew' &&
+  a.role !== 'builder' &&
+  !a.site &&
+  !a.delivery &&
+  !a.returningDelivery &&
+  Boolean(a.fieldWorker || plots[a.node] || plots[a.goal]);
+export const V13_IDLE_SLOTS:Record<string,number> = {
+  cadre:0, crew:1, pigkeeper:2, auntie:3, youngman:4, builder:5,
+};
+export const IDLE_SLOTS: Record<string, [number, number]> = {
+  farmer: [0, 0],
+  woman: [0, 1],
+  carrier: [0, 2],
+  youth: [0, 3],
+  elder: [0, 4],
+  doctor: [0, 5],
+  teacher: [0, 6],
+  child_boy: [0, 7],
+  child_girl: [2, 0],
+  winter_male: [2, 1],
+  winter_female: [2, 2],
+  rain_cape: [2, 3],
+  grandma: [2, 5],
+};
 export function audienceGroup(role: string) {
-  if (role === 'elder' || role === 'youth') return role;
+  if (role === 'elder' || role === 'grandma') return 'elder';
+  if (role === 'youth') return 'youth';
   if (role === 'child_boy' || role === 'child_girl') return 'child';
-  if (['farmer','woman','carrier','teacher','doctor'].includes(role)) return 'adult';
+  if (['farmer','woman','carrier','teacher','doctor','youngman','auntie','cadre'].includes(role)) return 'adult';
 }
 export const speaking = (a: Agent) => a.role === 'guard' && a.state === 'work' &&
   (a.node === 'speechSpot' || a.node === 'squareW');
 const roadIds = new Map(Object.entries(ROAD_NODES).map(([id,n]) => [n.x+','+n.y,id]));
 const seatOffsets: Record<string, XY[]> = {
-  speechSpot: [[-65,21],[-34,39],[2,65],[33,60],[60,30]],
-  squareW: [[-68,18],[-36,37],[32,38],[66,20]],
+  speechSpot: [[-18,35],[18,35],[0,55],[-34,68],[34,68]],
+  squareW: [[-68,18],[-36,24],[32,24],[66,18]],
 };
-// Footprints of the stage, mast, posters, loudspeaker, stone table, well and cart.
-const obstacles = [[1840,1136,63,18],[1942,1120,33,13],[1625,1118,62,11],
-  [1532,1140,15,10],[1535,1350,54,31],[2072,1320,56,15],[1080,1210,44,17],
-  [1440,1179,28,13],[1610,1364,29,14],[2190,1270,44,19],[2215,1184,30,16]];
+// Footprints of the stage, mast, posters, loudspeaker, stone table, school poster and well.
+const obstacles = [[1800,1102,64,18],[1934,1104,40,13],[1656,1102,60,12],
+  [1498,1104,32,12],[1568,1106,22,12],[2140,1106,22,12],[2056,1104,54,15],
+  [2445,1385,54,31],[1038,1172,60,15],[1070,1050,44,17]];
 export function onPlazaProp(x: number,y: number) {
   return obstacles.some(([cx,cy,w,h]) => Math.abs(x-cx)<=w && y>=cy-h && y<=cy+5);
 }
 function rowPoint(index: number, x: number, offset = 0): XY {
   const [a, b] = fields[index].edges(x);
-  return [x, (a + b) / 2 + offset];
+  return [x, Math.min(b-4,Math.max(a+4,(a+b)/2+offset))];
 }
 
 const raining = (weather: GameState['weatherState']) => weather === 'monsoon_rain' || weather === 'typhoon_gust';
@@ -127,6 +161,8 @@ function stageFestival(flags: ReturnType<typeof eraFlags>, spawn: (role: string,
   // is checked against scenery and water in verifySpatial, not just the endpoints.
   function group(kind: FestivalKind, points: XY[], lights = 0, walking = kind === 'mingle' || kind === 'lantern') {
     points.forEach(([x,y], i) => {
+      // Fit the full walking patch between the two rows, including its seven-pixel excursion.
+      if (!bank && kind!=='cadre_shed') y=1168+Math.round((y-1210)*1.12);
       const a = spawn(walking ? 'festival_mingle' : 'festival_static', x, y);
       a.festivalKind = kind;
       a.outfit = kind === 'kid_cheer' ? (i % 2 ? 'child_girl' : 'child_boy')
@@ -142,84 +178,104 @@ function stageFestival(flags: ReturnType<typeof eraFlags>, spawn: (role: string,
     });
   }
   if (bank) {
-    for (const y of [1586,1632]) group('militia', [[2150,y],[2201,y],[2252,y]]);
-    group('tea', [[2008,1588]]);
-    group('elder', [[2048,1606],[2088,1606],[2068,1636],[2110,1636]]);
-    group('kid_cheer', [[2029,1620],[2120,1601],[2040,1640],[1987,1638]], 2);
-    group('clap', [[1960,1568],[1990,1568],[2036,1568],[2086,1568],[2110,1568],
-      [2168,1568],[1994,1610],[1976,1624],[2014,1640],[2136,1626]]);
-    group('mingle', [[1971,1604],[2036,1588],[2090,1586]], 3);
+    for (const y of [1746,1792]) group('militia', [[2150,y],[2201,y],[2252,y]]);
+    group('tea', [[2080,1748]]);
+    group('elder', [[2052,1766],[2092,1766],[2072,1796],[2112,1796]]);
+    group('kid_cheer', [[2028,1782],[2120,1761],[2046,1800],[2018,1764]], 2);
+    group('clap', [[2018,1728],[2042,1728],[2084,1728],[2108,1728],[2168,1728],
+      [2196,1728],[2022,1770],[2038,1786],[2092,1798],[2136,1786]]);
+    group('mingle', [[2024,1746],[2044,1758],[2098,1748]], 3);
   } else if (flags.festival === 'national_day_cinema') {
-    group('projectionist', [[1744,1300]]);
-    for (const y of [1198,1228,1258,1332]) {
-      // Leave a clean sightline corridor (x = 1775..1828) for the 16mm projector beam!
-      const xs = [1656,1698,1740,1836,1875,1914,1953];
+    group('projectionist', [[1748,1315]]);
+    for (const y of [1246,1267,1288,1329]) {
+      // The lens and screen share x=1800. Keep a clear aisle on both sides.
+      const xs = [1648,1688,1728,1862,1902,1942,1982];
       for (const [i,x] of xs.entries()) {
         const a = spawn('festival_static',x,y);
-        a.festivalKind = y <= 1228 ? 'seated_back' : 'mingle';
-        a.outfit = y <= 1228 && i === 0 ? (y === 1198 ? 'child_boy' : 'child_girl') : adults[(i+y/2)%2];
-        a.carriesLantern = (i === 0 && y >= 1258) || (i === 6 && y === 1332);
+        a.festivalKind = y <= 1267 ? 'seated_back' : 'mingle';
+        a.outfit = y <= 1267 && i === 0 ? (y === 1246 ? 'child_boy' : 'child_girl') : adults[(i+Math.floor(y/2))%2];
+        a.carriesLantern = (i === 0 && y >= 1278) || (i === 6 && y === 1329);
         a.row = 1;
         a.flip = x > 1800;
       }
     }
   } else if (flags.famineQuiet) {
-    group('elder', [[1670,1254],[1756,1262],[1856,1264],[1942,1252]]);
-    group('mingle', [[1688,1292],[1798,1290],[1926,1290],[1680,1192],[1750,1201],[1856,1202],[1924,1190]], 3);
-    group('mingle', [[1724,1300],[1762,1326],[1838,1324],[1880,1300],[1750,1160],[1860,1160],
-      [1806,1214],[1670,1220],[1942,1220]], 0, false);
-    group('kid_cheer', [[1768,1230],[1840,1230]]);
-    group('cadre_shed', [[2338,1626],[2374,1634],[2410,1624]]);
+    group('elder', [[1670,1275],[1756,1280],[1856,1282],[1942,1273]]);
+    group('mingle', [[1688,1301],[1798,1300],[1926,1300],[1680,1232],[1750,1238],[1856,1239],[1924,1231]], 3);
+    group('mingle', [[1724,1307],[1762,1325],[1838,1323],[1880,1307],[1750,1210],[1860,1210],
+      [1806,1247],[1670,1251],[1942,1251]], 0, false);
+    group('kid_cheer', [[1768,1258],[1840,1258]]);
+    group('cadre_shed', [[2338,1786],[2374,1794],[2410,1784]]);
   } else if (flags.festival === 'mid_autumn_harvest') {
-    group('zhiqing', [[1680,1212],[1810,1190],[1930,1214]]);
-    group('seated_cheer', [[1710,1280],[1802,1258],[1900,1280]]);
-    group('elder', [[1674,1254],[1766,1248],[1840,1248],[1934,1254]]);
-    group('lantern', [[1668,1160],[1934,1160],[1664,1326],[1924,1326]], 4);
-    group('kid_cheer', [[1730,1204],[1878,1204],[1750,1312],[1852,1312]]);
-    group('clap', [[1768,1170],[1846,1170],[1770,1280],[1860,1280]]);
-    group('mingle', [[1718,1160],[1890,1160],[1664,1290],[1942,1290],[1806,1300],[1800,1336]]);
+    group('zhiqing', [[1680,1246],[1810,1231],[1930,1247]]);
+    group('seated_cheer', [[1710,1293],[1802,1278],[1900,1293]]);
+    group('elder', [[1674,1275],[1766,1271],[1840,1271],[1934,1275]]);
+    group('lantern', [[1668,1210],[1934,1210],[1664,1325],[1924,1325]], 4);
+    group('kid_cheer', [[1730,1240],[1878,1240],[1750,1315],[1852,1315]]);
+    group('clap', [[1768,1217],[1846,1217],[1770,1293],[1860,1293]]);
+    group('mingle', [[1718,1210],[1890,1210],[1664,1300],[1942,1300],[1806,1307],[1800,1331]]);
   } else {
-    group('gong', [[1650,1292]]);
-    group('drum', [[1698,1324]]);
-    group('lantern', [[1668,1164],[1932,1164],[1668,1240],[1928,1328]], 4);
-    group('elder', [[1710,1208],[1760,1210],[1844,1210],[1894,1208]]);
-    group('kid_cheer', [[1700,1276],[1744,1296],[1790,1310],[1840,1300],[1894,1284]], 5);
-    group('clap', [[1734,1160],[1798,1160],[1862,1160],[1760,1254],[1842,1256],[1938,1240]]);
-    group('mingle', [[1666,1202],[1942,1202],[1800,1204],[1800,1260],[1736,1334],[1850,1336],[1940,1286],[1800,1336]]);
-    // The nominal y=1618 is inside the shed sprite. Stand one pixel beyond its sill.
-    if (flags.herderRelieved) group('cadre_shed', [[2348,shed.y+1],[2392,1628]]);
+    group('gong', [[1650,1301]]);
+    group('drum', [[1698,1323]]);
+    group('lantern', [[1668,1213],[1932,1213],[1668,1265],[1928,1326]], 4);
+    group('elder', [[1710,1243],[1760,1245],[1844,1245],[1894,1243]]);
+    group('kid_cheer', [[1700,1290],[1744,1304],[1790,1314],[1840,1307],[1894,1296]], 5);
+    group('clap', [[1734,1210],[1798,1210],[1862,1210],[1760,1275],[1842,1276],[1938,1265]]);
+    group('mingle', [[1666,1239],[1942,1239],[1800,1240],[1800,1279],[1736,1330],[1850,1331],[1940,1297],[1800,1331]]);
+    // The nominal y=1778 is inside the shed sprite. Stand one pixel beyond its sill.
+    if (flags.herderRelieved) group('cadre_shed', [[2348,shed.y+1],[2392,1788]]);
   }
 }
-function drying(a: Agent) {
+export function drying(a: Agent) {
   return a.node === 'square' && a.season === 'autumn' && !raining(a.weatherState) &&
-    !a.gathering && !a.site && (a.role === 'woman' || a.role === 'farmer');
+    !a.gathering && !a.site && (a.role === 'woman' || a.role === 'auntie');
 }
 // A long stop is legal only if this same action supplies the rendered animation.
 function action(a: Agent): [string, number] | undefined {
   const { role, node, season } = a;
   const water = ['dam', 'levee', 'canal'].includes(node);
   const field = plots[node] && season !== 'winter';
+  if (role === 'pigkeeper' && node === 'pigsty')
+    return ['pigkeeper_work_v12_s64', (a.trips + a.index) % 2];
+  if (role === 'pigkeeper' && field) return ['pigkeeper_work_v12_s64', 2];
   if ((role === 'builder' || role === 'crew') && (water || a.site))
     return ['builder_work_site_s64', node === 'dam' || a.site ? 0 : 1];
-  if (role === 'carrier') return ['carrier_work_v8_s64', water || a.site || a.delivery ? 2 : node === hq || node === 'square' ? 0 : 1];
+  if (role === 'carrier') {
+    if (field && (season === 'autumn' || season === 'summer') && (a.fieldWorker || a.index % 2 === 0))
+      return ['harvest_busy_v12_s64', 2];
+    return ['carrier_work_v8_s64', water || a.site || a.delivery ? 2 : node === hq || node === 'square' ? 0 : 1];
+  }
   if (role === 'youth' && (field || water || node === school || node === workshop || node === 'poster'))
     return ['villager_zhiqing_s64', field ? 0 : node === workshop ? 2 : 1];
   if (drying(a)) return ['woman_work_farm_s64', 2];
+  if (field && role === 'youngman')
+    return season === 'spring' ? ['farmer_work_hoe_s64', 1] : ['harvest_busy_v12_s64', a.index % 2];
+  if (field && role === 'auntie')
+    return season === 'autumn' && a.index % 2 === 0
+      ? ['harvest_busy_v12_s64', 1]
+      : ['woman_work_farm_s64', Number(season === 'autumn')];
   if (field && role === 'woman') return ['woman_work_farm_s64', Number(season === 'autumn')];
-  if (field && role === 'farmer') return ['farmer_work_hoe_s64', season === 'autumn' ? 2 : season === 'spring' ? 1 : a.index % 2];
+  if (field && role === 'farmer') {
+    if ((season === 'autumn' || season === 'summer') && (a.fieldWorker || a.index % 2 === 1))
+      return ['harvest_busy_v12_s64', season === 'autumn' ? a.index % 2 : 0];
+    return ['farmer_work_hoe_s64', season === 'autumn' ? 2 : season === 'spring' ? 1 : a.index % 2];
+  }
 }
-export function createVillage(g: GameState, seed = 61873) {
+const assemblySeats:XY[]=[[1662,1169],[1724,1178],[1781,1184],[1844,1181],[1910,1173],
+  [1637,1209],[1699,1221],[1756,1230],[1830,1233],[1892,1226],[1956,1212]];
+export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
   function random() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   }
   const pick = <T>(xs: T[]) => xs[Math.floor(random() * xs.length)];
-  const flags=eraFlags(g), mud=plowing(g);
+  const flags=eraFlags(g), mud=plowing(g), mats=activeMats(g);
   const winter = g.season === 'winter',
     summer = g.season === 'summer',
     autumn = g.season === 'autumn';
   const rain = raining(g.weatherState);
   const guardDay = !flags.festival && !rain && flags.guards && g.year >= 1966 && g.year <= 1968;
+  const busy = !flags.festival && !winter && !rain;
   const reform = g.year >= 1979 && g.year <= 1983 && !winter;
   const built = (id: MapNodeId) => g.nodes[id].level > 0 && !g.nodes[id].underConstruction;
   const classes = built('slot_education') && !g.nodes.slot_education.pausedForDoubleRush;
@@ -284,9 +340,40 @@ export function createVillage(g: GameState, seed = 61873) {
       const errands = ['square','squareW','squareE','square',a.home];
       return errands[(k+i)%errands.length];
     }
+    if (r === 'pigkeeper') {
+      if (n !== 'pigsty') return 'pigsty';
+      const forage = winter
+        ? ['forestry', 'slope', a.home, 'square']
+        : ['slope', 'slopeBank', 'caneBank', 'forestry', a.home];
+      return forage[(k + i) % forage.length];
+    }
+    if (r === 'grandma') {
+      const circuit = ['squareW', 'square', a.home, homes[(i + 3) % homes.length],
+        ...(classes ? [school] : []), 'teaLane', ...(built('slot_medical') ? [clinic] : []), a.home];
+      const next = circuit[(k + i) % circuit.length];
+      return next === n ? 'square' : next;
+    }
+    if (r === 'cadre') {
+      const inspect = winter
+        ? [hq, 'square', 'pigsty', 'terrace', 'forestry', ...services, ...(classes ? [school] : []), a.home]
+        : [hq, 'square', 'poster', 'pigsty', 'paddyW', 'slopeBank', 'terrace', 'caneBank', ...services, ...(classes ? [school] : [])];
+      const next = inspect[(k + i * 2) % inspect.length];
+      return next === n ? hq : next;
+    }
+    if (a.fieldWorker && !winter) {
+      const teamNodes = ['paddyW', 'paddyE', 'slope', 'slopeBank', 'terrace', 'caneBank'];
+      if (plots[n] && k % 3 === 2) return autumn && r !== 'youngman' ? 'square' : hq;
+      const next = teamNodes[(i + k) % teamNodes.length];
+      return next === n ? teamNodes[(i + k + 1) % teamNodes.length] : next;
+    }
+    if (!a.fieldWorker && (r === 'youngman' || r === 'auntie' || ((r === 'farmer' || r === 'woman') && i >= 14))) {
+      const villageRoute = [a.home, hq, 'square', 'teaLane', 'forestry', ...services, ...(classes ? [school] : [])];
+      const next = villageRoute[(i + k) % villageRoute.length];
+      return next === n ? (n === 'square' ? hq : 'square') : next;
+    }
     if (r === 'elder') {
       const circuit = ['squareW','square',a.home,homes[i ^ 1],...(classes ? [school] : []),
-        'squareW','square',...(built('slot_medical') ? [clinic] : []),a.home];
+        'teaLane','square',...(built('slot_medical') ? [clinic] : []),a.home];
       return circuit[(k+i)%circuit.length] === n ? 'speechSpot' : circuit[(k+i)%circuit.length];
     }
     if (r === 'youth') {
@@ -295,7 +382,7 @@ export function createVillage(g: GameState, seed = 61873) {
       return route[(i + k) % route.length];
     }
     if (r === 'doctor') return n === clinic ? homes[(10 + Math.floor(k / 2) * 7) % homes.length] : clinic;
-    if (r === 'teacher') return n === school ? pick(['square', 'lane1_813', homes[8], homes[9]]) : school;
+    if (r === 'teacher') return n === school ? pick(['square', graph.get(school)!.keys().next().value!, homes[8], homes[9]]) : school;
     if (r.startsWith('child')) {
       if (classes)
         return n === school
@@ -305,8 +392,15 @@ export function createVillage(g: GameState, seed = 61873) {
       return pick([a.home, 'square', pick(homes)].filter((v) => v !== n));
     }
     if (r === 'carrier' && n === hq && !winter) {
-      const loads = [...farm, 'square', 'canal', ...jobs];
-      const target = loads[(i + Math.floor(k / 2)) % loads.length];
+      const trip = Math.floor(k / 2);
+      if (jobs.length && (i + trip) % 2 === 1) {
+        a.delivery = true;
+        return jobs[(i + Math.floor(trip / 2)) % jobs.length];
+      }
+      const loads = [...farm, 'square', 'canal'];
+      const step = jobs.length ? Math.floor(trip / 2) : trip;
+      const start = Math.floor(((((i + 1) % 3) + 1) * loads.length) / 3) - 1;
+      const target = loads[(start + step) % loads.length];
       a.delivery = jobs.includes(target);
       return target;
     }
@@ -327,8 +421,25 @@ export function createVillage(g: GameState, seed = 61873) {
   }
   function plan(a: Agent) {
     a.site = false;
+    a.returningDelivery = Boolean(a.delivery);
     a.delivery = false;
     a.goal = destination(a);
+    if (
+      busy &&
+      !a.fieldWorker &&
+      !a.site &&
+      !a.delivery &&
+      a.role !== 'crew' &&
+      a.role !== 'builder' &&
+      a.role !== 'pigkeeper' &&
+      !a.role.startsWith('child') &&
+      plots[a.goal] &&
+      !plots[a.node] &&
+      agents.filter(isFieldWorker).length >= 32
+    ) {
+      const errands = [hq, 'square', 'teaLane', 'forestry', ...services, a.home].filter((v) => v !== a.node);
+      a.goal = errands[(a.index + a.trips) % errands.length];
+    }
     if (a.goal === a.node) a.goal = a.node === hq ? a.home : hq;
     a.trips++;
     a.path = shortestPath(a.node, a.goal);
@@ -361,13 +472,23 @@ export function createVillage(g: GameState, seed = 61873) {
             if (wet(x+(tx-x)*i/samples, y+(ty-y)*i/samples, canalLevel, 6)) return false;
           return true;
         };
+        // Follow the switchbacks to the correct bench before leaving the road.
+        if(n==='caneBank'){
+          if(j===13) spur.push(...shortestPath(n,'caneTop'));
+          if(j===14) spur.push([3986,1200]);
+          if(j>=15) spur.push(...shortestPath(n,j===15?'caneBend':'caneLower'));
+        }
+        if(n==='slopeBank') spur.push([586,y],[586,f.edges(f.right)[0]+35]);
+        if(n==='terrace') spur.push(...terraceAccess(j).slice(1));
         const first = rowPoint(j, start);
         if (dryStep(spur[spur.length - 1], first)) {
           spur.push(first);
-          const count = a.role.startsWith('child') ? 2 : 3 + Math.floor(random() * 10);
+          const maxSteps = Math.min(28, Math.max(6, Math.floor((f.right - f.left - 48) / 20)));
+          const count = a.role.startsWith('child') ? 2 : 3 + Math.floor(random() * maxSteps);
+          const stepX = n === 'slope' ? 16 : 20;
           const offset = (random() - 0.5) * (n === 'terrace' ? 24 : 46);
           for (let i = 1; i <= count; i++) {
-            const nx = start + sign * i * 16;
+            const nx = start + sign * i * stepX;
             if (nx < f.left + 12 || nx > f.right - 12) break;
             const pt = rowPoint(j, nx, offset);
             if (!dryStep(spur[spur.length - 1], pt)) break;
@@ -375,19 +496,27 @@ export function createVillage(g: GameState, seed = 61873) {
           }
         }
       }
-    } else if (a.role === 'elder') {
-      // Approach the tea table on its east side, around the west pair of grain mats.
-      if (n === 'squareW') spur.push([1650,1220],[1650,1321],[1596,1325]);
-      else spur.push([x + (a.index%2 ? 21 : -4), y+22]);
+    } else if (n === 'pigsty') {
+      if (a.role === 'pigkeeper') {
+        // Step cleanly through the SW wooden gate onto the open dirt courtyard to the built-in stone trough.
+        spur.push([2764, 1806], [2770, 1792], a.trips % 2 ? [2854, 1786] : [2848, 1792]);
+      } else {
+        spur.push([2744, 1824]);
+      }
+    } else if (a.role === 'elder' || a.role === 'grandma') {
+      if (n === 'teaLane') spur.push([2420,1330],[2445+(a.index%2?26:-26),1348]);
+      else if (n === 'squareW') spur.push([1515,1282],[1480,1292]);
+      else spur.push([x + (a.index%2 ? 21 : -4), y+(n==='square'?14:22)]);
     } else if (n === 'poster') {
-      spur.push([1650,1141]);
+      spur.push([1619,1156]);
     } else if (n === 'squareW' || n === 'squareE') {
       spur.push([x+(random()-.5)*42,y+14]);
     } else if (n === 'square') {
-      if (drying(a)) {
-        const m = DRYING_MATS[(a.index + a.trips) % DRYING_MATS.length];
-        const stand = m.x + Math.round(m.w * (a.index % 2 ? 0.32 : 0.68));
-        spur.push([stand, y], [stand, m.y < y ? m.y + m.h + 12 : m.y - 12]);
+      if (drying(a) && mats.length) {
+        const m = mats[(a.index + a.trips) % mats.length];
+        const matX = Math.round(m.x + 20 + random() * (m.w - 40));
+        const matY = Math.round(m.y + 12 + random() * (m.h - 20));
+        spur.push([matX, y], [matX, matY]);
       } else {
         const dx = a.site ? (a.index - 2) * 42 : (random() * 2 - 1) * 152;
         spur.push([x + dx, y + (random() - 0.5) * 14]);
@@ -402,7 +531,9 @@ export function createVillage(g: GameState, seed = 61873) {
             ? 30 + (a.index % 2) * 15
             : 12 + random() * 19;
       if (a.site && n.startsWith('door_')) spur.push([x, y + 24]);
-      spur.push([x + dx, y + dy]);
+      if (n===hq) spur.push([x,1012],[x+dx,1016]);
+      else if(n==='slopeBank') spur.push([x+Math.min(0,dx),y+dy]);
+      else spur.push([x + dx, y + dy]);
     }
     if (spur.length === 1) {
       // No safe field entrance. Observe from the junction, then plan directly.
@@ -446,6 +577,8 @@ export function createVillage(g: GameState, seed = 61873) {
         const task = action(a);
         a.timer = !task ? 2 + random() * 2 : task[0] === 'carrier_work_v8_s64' && task[1] === 1
           ? 2.5 : (a.site ? 19 : reform ? 6 : 10) + random() * 7;
+        // Raking time is proportional to the area turned by a single worker.
+        if(drying(a)) a.timer*=DRYING_MATS[0].w*DRYING_MATS[0].h/(108*40);
       } else arrive(a);
       return;
     }
@@ -482,7 +615,7 @@ export function createVillage(g: GameState, seed = 61873) {
     a.timer = 2.5 + random()*2.5;
     return a;
   });
-  else for (let i = 0; i < 20; i++) {
+  else for (let i = 0; i < (winter && guardDay ? 17 : 20); i++) {
     const role = i < 2 ? 'builder' : i < 7 ? 'carrier' : i % 2 ? 'woman' : 'farmer';
     const home = homes[i % homes.length];
     const node =
@@ -514,7 +647,7 @@ export function createVillage(g: GameState, seed = 61873) {
       plan(add(role, i, lane, 32));
       continue;
     }
-    const a = add(role, i, node, 32);
+    const a = add(role, i, node, role === 'builder' && i === 0 && jobs.length ? 36 : 32);
     if (i === 0 && jobs.length) {
       a.site = true;
       arrive(a);
@@ -555,8 +688,47 @@ export function createVillage(g: GameState, seed = 61873) {
       plan(a);
     }
   }
+  // Permanent V12 diverse village roles (present across all non-festival seasons).
+  if (!flags.festival) {
+    const shelterInRain = (role: string, idx: number, homeIdx: number, speed: number, startNode: string, fieldWork = false) => {
+      const home = homes[homeIdx % homes.length];
+      if (rain) {
+        const lane = graph.get(home)!.keys().next().value!;
+        const a = add(role, idx, lane, speed);
+        a.home = home;
+        plan(a);
+        return a;
+      }
+      const a = add(role, idx, startNode, speed);
+      a.home = home;
+      a.fieldWorker = fieldWork;
+      if (startNode.startsWith('door_')) {
+        a.state = 'inside';
+        a.timer = 1 + random() * (winter ? 14 : 6);
+      } else arrive(a);
+      return a;
+    };
+    const trimForGatheringJob = busy && flags.gathering && jobs.length > 0;
+    for (const [i, hIdx] of (trimForGatheringJob ? [11] : [11, 13]).entries()) {
+      const a = shelterInRain('grandma', i, hIdx, 21 + i, winter ? homes[hIdx] : i === 0 ? 'teaLane' : 'square');
+      a.speed = 21 + i;
+    }
+    for (let i = 0; i < 3; i++) {
+      const start = winter ? homes[14 + i] : i === 0 ? 'terrace' : i === 1 ? 'square' : hq;
+      shelterInRain('youngman', i, 14 + i, 36 + i, start, !winter && i === 0);
+    }
+    for (let i = 0; i < 3; i++) {
+      const start = winter ? homes[3 + i] : i === 0 ? 'caneBank' : autumn && i === 1 ? 'square' : 'teaLane';
+      shelterInRain('auntie', i, 3 + i, 32 + i, start, !winter && i === 0);
+    }
+    for (let i = 0; i < (trimForGatheringJob ? 1 : 2); i++) {
+      shelterInRain('cadre', i, 6 + i, 33 + i, i === 0 ? hq : 'square');
+    }
+    // Dedicated collective pig farm keeper cycling between slopes/gardens and the pigsty trough.
+    shelterInRain('pigkeeper', 0, 16, 31, 'pigsty');
+  }
   const reserve = g.currentPlan.reservePoolRatio >= 5 || g.nodes.water_canal.durability < 85;
-  const patrolCount = rain || winter || (!jobs.length && reserve) ? 2 : 0;
+  const patrolCount = !jobs.length && (rain || winter || reserve) ? 2 : 0;
   if (!flags.festival) for (let i = 0; i < (jobs.length ? 4 : 0) + patrolCount; i++) {
     const assigned = jobs.length > 0 && i < 4;
     const node = assigned ? (i === 3 ? hq : jobs[i % jobs.length]) : patrol[i % 2];
@@ -571,27 +743,36 @@ export function createVillage(g: GameState, seed = 61873) {
   }
   // Small territories use independent waypoints, with the chicks following the hen's trailing side.
   const yards: XY[] = [
-    [1370, 1155],
-    [1910, 1532],
-    [2220, 1152],
-    [1740, 1220],
+    [1260, 1290],
+    [1910, 1520],
+    [2280, 1290],
+    [1740, 1280],
   ];
   for (let i = 0; i < 3; i++) {
     const [x, y] = yards[i];
     add('chicken', i, '', 19, x, y);
     add('cat', i, '', 17, x + 65, y + 8);
-    if (i < 2) add('dog', i, '', 26, x + 130, 1223);
+    if (i < 2) add('dog', i, '', 26, x + 130, 1280);
   }
   const hen = agents.find((a) => a.role === 'chicken')!;
   for (let i = 0; i < 2; i++) add('chick', i, '', 25, hen.x - 18 - i * 13, hen.y + 7);
+  // 5 collective black-and-white pigs roaming, foraging, and napping strictly inside the pigsty pen.
+  const pigStarts: [number, number][] = [
+    [0.18, 0.25], [0.42, 0.68], [0.64, 0.28], [0.80, 0.62], [0.32, 0.48],
+  ];
+  for (let i = 0; i < 5; i++) {
+    const [px, py] = pigPenPoint(pigStarts[i][0], pigStarts[i][1]);
+    const pig = add('pig', i, '', 12, px, py);
+    pig.restPose = i % 4;
+  }
   for (let i = 0; i < 5; i++) {
     const x = i < 3 ? 2430 + i * 41 : 2000 + (i - 3) * 42;
     add(i < 3 ? 'swim' : 'duck', i, '', i < 3 ? 15 : 18, x, north(x) + (i < 3 ? 25 : -17));
   }
   const grazing = Math.min(g.season==='spring'?1:2,g.livestock.oxenHealthy);
   function pasture(i:number,boy:boolean):XY {
-    if (flags.festivalVenue === 'riverbank') return [1850+i*64+random()*8,1570+random()*12];
-    return [meadow.left+51+i*108+(random()-.5)*42, (boy?1569:1613)+(random()-.5)*24];
+    if (flags.festivalVenue === 'riverbank') return [1850+i*64+random()*8,1730+random()*12];
+    return [meadow.left+44+i*84+(random()-.5)*36, (boy?1729:1773)+(random()-.5)*24];
   }
   for(let i=0;i<grazing;i++){
     add('buffalo',i,'',7,...pasture(i,false));
@@ -599,14 +780,15 @@ export function createVillage(g: GameState, seed = 61873) {
   }
   if (!rain && !flags.festival) for(const f of mud){
     const j=fields.indexOf(f);
-    add(j===18?'tractor':'plow',j,'',j===18?31:16,...rowPoint(j,(f.left+f.right)/2)).strip=j;
+    add(j===23?'tractor':'plow',j,'',j===23?31:16,...rowPoint(j,(f.left+f.right)/2)).strip=j;
   }
-  const haul=flags.gathering?['valley','SW','door_slot_industry']:['valley','SW','NE','quay','square','door_slot_industry'];
+  const depot=built('slot_industry')?workshop:'west2';
+  const haul=flags.gathering?['valley','SW',depot]:['valley','SW','NE','quay','square',depot];
   if(!flags.festival && !rain && !flags.mourning && g.season!=='spring' && g.industrialEra>=3 && !g.disposalAct5.landSplitSigned)
-    for(let i=0;i<Math.min(2,g.machinery.handTractors);i++)
+    for(let i=0;i<Math.min(2,g.machinery.handTractors+(g.machinery.mediumTractors??0));i++)
       add('tractor',i,i?haul[haul.length-1]:haul[0],40);
-  const stops=['speechSpot','poster',...(built('slot_education')?['schoolPoster']:['squareW'])];
-  if (guardDay) {
+  const stops=['speechSpot','poster',...(flags.posters && built('slot_education')?['schoolPoster']:['squareW'])];
+  if (guardDay && !winter) {
     // Residents running short errands stay available even during the field rush.
     emerge('child_girl',5,homes[9],42).home=homes[9];
     emerge('woman',20,homes[10],32).home=homes[10];
@@ -622,12 +804,124 @@ export function createVillage(g: GameState, seed = 61873) {
       a.path=shortestPath(a.node,a.goal);
     }
   }
-  if(!flags.festival && flags.gathering && (!rain || flags.mourning)) for(let i=0;i<(flags.mourning?9:7);i++){
+  const surgeRoles = ['farmer', 'woman', 'youngman', 'auntie'];
+  const canReassign = (a: Agent) => !a.fieldWorker &&
+    (surgeRoles.includes(a.role) || (a.role === 'carrier' && a.index >= 5)) &&
+    !a.site && !a.delivery && !drying(a) && a.index < 20;
+  // Reserve enough space for dedicated workers even when an assembly coincides with construction.
+  const dedicated = agents.filter(a => a.fieldWorker).length;
+  const reserveFields = busy ? Math.max(0, 26 - dedicated - agents.filter(canReassign).length) : 0;
+  const capacity=(busy ? 65 : 50) - agents.filter(isHumanAgent).length - reserveFields;
+  // Draw on residents already in the village when construction and harvest coincide.
+  // Preserve field crews, delivery routes and the residents following the guards.
+  let audienceCount=Math.min(flags.mourning ? 9 : assemblySeats.length,capacity);
+  if(flags.assembly&&!flags.festival&&!rain){
+    for(const role of ['grandma','cadre','builder','child_boy','child_girl','auntie','youngman','auntie','youngman']){
+      if(audienceCount>=assemblySeats.length) break;
+      const i=agents.findIndex(a=>a.role===role&&!a.fieldWorker&&!a.delivery&&!a.site&&a.index!==5);
+      if(i>=0){ agents.splice(i,1); audienceCount++; }
+    }
+  }
+  if(flags.memorialScene || flags.nightDebate || flags.finalAssembly) {
+    // Keep the east-west lane and central aisle open. Only livestock remain outside the ranks.
+    const animals=agents.filter(a=>['pig','buffalo','chicken','chick','duck'].includes(a.role));
+    agents.splice(0,agents.length,...animals);
+    for(const a of animals) a.speed*=0.25;
+    let index=0;
+    if(flags.finalAssembly){
+      for(const [i,outfit] of ['cadre','elder','woman','youngman'].entries()){
+        const a=add('debate_speaker',index++,'',0,1716+i*56,1166);
+        a.outfit=outfit; a.row=0; a.flip=i>1;
+      }
+      const outfits=['farmer','woman','youth','carrier','teacher','auntie','builder','child_girl','child_boy','doctor'];
+      for(const [r,y] of [1225,1284,1343,1402].entries()) for(let i=0;i<9;i++){
+        const a=add('debate_listener',index++,'',0,1540+i*62+24*(r%2),y);
+        a.outfit=r===0 ? (i%2?'grandma':'elder') : outfits[(i+r*3)%outfits.length];
+        a.row=1; a.flip=a.x>1800;
+      }
+    } else if(flags.nightDebate){
+      for(const side of [-1,1]){
+        const speaker=add('debate_speaker',index++,'',0,1800+side*28,1166);
+        speaker.row=0;
+        speaker.flip=side>0;
+      }
+      for(const [y,offsets] of [[1210,[82,134,186,238]],[1320,[52,104,156,208,260]],[1386,[64,116,168,220]]] as const){
+        for(const dx of offsets)for(const side of [-1,1]){
+          const a=add('debate_listener',index++,'',0,1800+side*dx,y);
+          a.flip=side>0;
+          a.row=1;
+        }
+      }
+    } else for(const [y,offsets] of [[1200,[48,90,132,256,298]],[1320,[42,84,126,168,210,252,294]],
+      [1398,[42,84,126,168,210,252,294]]] as const) {
+      for(const side of [-1,1]) for(const dx of offsets) {
+        const a=add('mourner',index++,'',0,1800+side*dx,y);
+        a.row=Number(y!==1200 || dx<202);
+        a.flip=side>0;
+        a.restPose=(a.index+Math.floor(a.index/7))%4;
+      }
+    }
+    return {agents,step(dt:number){
+      for(const a of animals){
+        const {x,y}=a;
+        roam(a,dt);
+        if(a.x!==x||a.y!==y){
+          a.flip=a.x<x;
+          a.row=Number(a.y<y);
+          a.phase+=dt*a.speed/4;
+        }
+      }
+    }};
+  }
+  if(!flags.festival && flags.gathering && (!rain || flags.mourning)) for(let i=0;i<audienceCount;i++){
     const role=flags.mourning?'mourner':'audience';
     const a=flags.mourning
-      ? add(role,i,'',0,1845+(i%4)*49+(i>=4?14:0),1171+Math.floor(i/4)*43)
-      : add(role,i,'',0,1870+(i%4)*42+(i>=4?16:0),1200+Math.floor(i/4)*44);
-    a.flip=a.x>(flags.mourning ? 1910 : 1840);
+      ? add(role,i,'',0,1518+i*66,1248)
+      : add(role,i,'',0,...assemblySeats[i]);
+    if(!flags.mourning){
+      a.row=1;
+      a.outfit=['farmer','woman','elder','youngman','auntie','teacher','youth','grandma','cadre','doctor','pigkeeper'][i];
+    }
+    if(flags.mourning) a.row=Number(i!==0 && i!==4);
+    a.flip=a.x>(flags.mourning ? 1926 : 1840);
+  }
+  // Busy-season agricultural surge: bring clear spring/summer/autumn villages to 55-65 humans
+  // with 25-35 actively working across all 4 production teams' 6 field nodes.
+  if (busy) {
+    const teamNodes = [
+      'paddyW', 'paddyE', 'terrace', 'slopeBank', 'caneBank', 'slope',
+      'paddyW', 'paddyE', 'terrace', 'slopeBank', 'caneBank', 'paddyE',
+    ];
+    const villageNodes = ['square', hq, 'teaLane', 'forestry', 'squareW', 'squareE'];
+    const currentHumans = agents.filter(isHumanAgent).length;
+    const surgeCount = Math.max(0, Math.min(18, 65 - currentHumans));
+    let activeFields = dedicated;
+    for (const a of agents) {
+      if (canReassign(a) && plots[a.node] && (a.role === 'farmer' || a.role === 'woman')) {
+        a.fieldWorker = true;
+        activeFields++;
+      }
+    }
+    for (let i = 0; i < surgeCount; i++) {
+      const role = surgeRoles[i % surgeRoles.length];
+      const assignField = activeFields < 26;
+      const startNode = assignField ? teamNodes[i % teamNodes.length] : villageNodes[i % villageNodes.length];
+      const a = add(role, 30 + i, startNode, role === 'youngman' ? 37 : 33);
+      a.home = homes[(i * 3 + 2) % homes.length];
+      a.fieldWorker = assignField;
+      if (assignField) activeFields++;
+      arrive(a);
+    }
+    if (activeFields < 26) {
+      // Prefer non-carrier residents already at a plot so base carriers #2..#4 always keep hauling HQ/deliveries/canal.
+      const candidates = agents.filter(canReassign).sort((a,b) =>
+        Number(a.role === 'carrier') - Number(b.role === 'carrier') || Number(!!plots[b.node]) - Number(!!plots[a.node]));
+      for (const a of candidates) {
+        if (activeFields >= 26) break;
+        a.fieldWorker = true;
+        activeFields++;
+      }
+    }
   }
   function commute(a:Agent,dt:number){
     if(a.path.length){
@@ -715,7 +1009,8 @@ export function createVillage(g: GameState, seed = 61873) {
     const pool = [];
     for (const a of agents) {
       const kind=audienceGroup(a.role);
-      if (!kind || a.audienceTrip || a.site || a.delivery || a.strip!==undefined ||
+      if (!kind || a.audienceTrip || a.site || a.delivery || a.fieldWorker || a.strip!==undefined ||
+          (drying(a) && (a.state==='work' || a.back.length>0)) ||
           !['walk','work','return','rest'].includes(a.state) || plots[a.goal] ||
           (plots[a.node] && a.state!=='walk') || Math.hypot(a.x-guard.x,a.y-guard.y)>a.speed*guard.timer) continue;
       const path = approach(a,guard);
@@ -803,25 +1098,29 @@ export function createVillage(g: GameState, seed = 61873) {
       move(a, dt);
       if (a.path.length) return;
       a.state = 'rest';
-      if(r==='dog'||r==='herdboy'||r==='buffalo') a.restPose=Math.floor(random()*4);
+      if(r==='dog'||r==='herdboy'||r==='buffalo'||r==='pig') a.restPose=Math.floor(random()*4);
       a.timer =
         r === 'dog'
           ? 2 + random() * 2
-          : r === 'cat'
-            ? 2 + random() * 2
-            : r === 'swim'
-              ? 0.2
-              : r === 'chick'
-                ? 0.35
-                : r === 'buffalo' || r==='herdboy'
-                  ? 2 + random() * 2
-                  : 0.6 + random() * 2;
+          : r === 'pig'
+            ? 2.5 + random() * 3
+            : r === 'cat'
+              ? 2 + random() * 2
+              : r === 'swim'
+                ? 0.2
+                : r === 'chick'
+                  ? 0.35
+                  : r === 'buffalo' || r==='herdboy'
+                    ? 2 + random() * 2
+                    : 0.6 + random() * 2;
     }
     a.timer -= dt;
     if (a.timer > 0) return;
     a.state = 'walk';
     const jitter = () => random() * 2 - 1;
-    if (r === 'swim' || r === 'duck') {
+    if (r === 'pig') {
+      a.path = [pigPenPoint(0.08 + random() * 0.84, 0.08 + random() * 0.84)];
+    } else if (r === 'swim' || r === 'duck') {
       const x = (r === 'swim' ? 2430 : 1910) + i * 45 + jitter() * (r === 'swim' ? 60 : 32);
       a.path = [[x, north(x) + (r === 'swim' ? 24 + jitter() * 8 : -17 + jitter() * 7)]];
     } else if (r === 'chick') {
@@ -834,10 +1133,11 @@ export function createVillage(g: GameState, seed = 61873) {
       const j=a.strip, f=fields[j], mid=(f.left+f.right)/2;
       const end=a.x>=mid?f.left+80:f.right-80;
       a.flip = end < a.x;
-      a.path = [[end, a.y]];
+      const from=a.x,steps=Math.ceil(Math.abs(end-from)/16);
+      a.path=Array.from({length:steps},(_,i)=>rowPoint(j,from+(end-from)*(i+1)/steps));
     } else {
       const [x, y] = yards[i];
-      if (r === 'dog') a.path = [[(flags.festival ? x + 130 : pick(yards)[0]) + jitter() * 65, 1224 + jitter() * 9]];
+      if (r === 'dog') a.path = [[(flags.festival ? x + 130 : pick(yards)[0]) + jitter() * 65, 1280 + jitter() * 9]];
       else a.path = [[x + jitter() * (r === 'cat' ? 90 : 54), y + random() * 24]];
     }
   }
@@ -885,7 +1185,7 @@ export function createVillage(g: GameState, seed = 61873) {
   }
   // Start inside the doorway so the first visible exit step moves south.
   for (const a of agents) if (a.state === 'inside') a.y = ROAD_NODES[a.node].y - 12;
-  for (let i = 0; i < 250; i++) step(0.1);
+  for (let i = 0; i < warmupTicks; i++) step(0.1);
   return { agents, step };
 }
 
@@ -906,9 +1206,26 @@ function actorPose(a: Agent, preview: boolean) {
     carriesLantern:Boolean(a.carriesLantern),
     lift:r==='chicken'&&!rest?Math.abs(Math.sin(p))*4:0,
   });
+  if(r==='mourner' && a.mourning && (a.row || a.index%3===0) && available('villager_mourning_v12_s64'))
+    return sheet('villager_mourning_v12_s64',a.row,a.restPose,2);
   if(r==='mourner') return a.mourning && available('villager_mourning_s64')
     ? sheet('villager_mourning_s64',0,a.restPose,1,4,58,false) : sheet(idle,0,a.restPose);
   const lift = Number(a.breath < 1.7);
+  const idleSprite = (appearance: string, row: number, flip = a.flip) => {
+    const frame=V13_IDLE_SLOTS[appearance];
+    if(frame!==undefined && available('villager_idle_missing_v13_s64'))
+      return {...sheet('villager_idle_missing_v13_s64',row,frame,2,6,58,flip),lift};
+    const slot = IDLE_SLOTS[appearance];
+    if (slot && available('villager_idle_poses_v12_s64')) {
+      return { ...sheet('villager_idle_poses_v12_s64', slot[0] + row, slot[1], 4, 8, 58, flip), lift };
+    }
+    return undefined;
+  };
+  if(r==='debate_speaker'||r==='debate_listener'){
+    const outfit=a.outfit ?? (r==='debate_speaker'?(a.index?'woman':'cadre'):
+      ['elder','woman','child_boy','farmer','youth','child_girl','carrier'][a.index%7]);
+    return idleSprite(outfit,a.row,a.flip) ?? sheet(idle,a.row,a.restPose);
+  }
   if (a.festivalKind) {
     const kind = a.festivalKind, crowd = 'festival_crowd_v9_s64';
     const breathe = (sprite: ReturnType<typeof sheet>) => ({ ...sprite, lift });
@@ -930,18 +1247,26 @@ function actorPose(a: Agent, preview: boolean) {
     const outfit = 'villager_' + a.outfit + '_s64';
     const fallback = a.outfit === 'winter_female' ? 'woman' : a.outfit === 'winter_male' ? 'farmer' : a.outfit;
     const row = kind === 'projectionist' || kind === 'cadre_shed' ? 1 : a.row;
+    if (rest && a.outfit) {
+      const standing = idleSprite(a.outfit, row, a.flip);
+      if (standing) return standing;
+    }
     const sprite = sheet(available(outfit) ? outfit : 'villager_'+fallback+'_s64',row,rest ? 2 : Math.floor(p)%8,2,8);
     return rest ? breathe(sprite) : sprite;
   }
-  if(r==='audience') return sheet(idle,1,Math.floor(p/6)%4);
+  if(r==='audience') return idleSprite(a.outfit!,1) ?? sheet('villager_'+a.outfit+'_s64',1,2,2,8);
   if(r==='guard') return sheet('red_guard_s64',work?2:a.row,work?cycle+(['poster','schoolPoster'].includes(a.node)?4:0):Math.floor(p)%8,3,8,58,speaking(a)?false:a.flip);
   if(r==='dog') return sheet('animal_dog_v7_s48',rest?2:a.row,rest?a.restPose:cycle,3,4,43);
+  if(r==='pig') {
+    const frame = rest ? (a.restPose < 2 ? Math.floor(p / 2) % 2 : 2 + (Math.floor(p / 3) % 2)) : cycle;
+    return sheet('animal_pig_v12_s48', rest ? 2 : a.row, frame, 3, 4, 42);
+  }
   if(r==='herdboy') return sheet('herdboy_grazing_s64',Number(rest),rest?a.restPose:cycle,2);
   if(r==='buffalo') return rest ? sheet('water_buffalo_pasture_s64',a.restPose%2,Math.floor(p/2)%4,2,4,78)
     : sheet('water_buffalo_s64',a.row,Math.floor(p)%8,2,8,78);
   if(r==='plow') return sheet(available('buffalo_plow_team_v8_s64') ? 'buffalo_plow_team_v8_s64' : 'buffalo_plow_team_s64',
     Number(a.flip),rest?0:cycle,2,4,82,false);
-  if(r==='tractor') return sheet(a.node?'hand_tractor_trailer_s64':'hand_tractor_s64',a.row,rest||work?0:cycle,2,4,64,a.flip);
+  if(r==='tractor') return sheet(a.node?'hand_tractor_trailer_v13_s64':'hand_tractor_v13_s64',a.row,rest||work?0:cycle,2,4,a.node?92:86,a.flip);
   if(a.node){
     if(work || rest) {
       const task = work && action(a);
@@ -950,14 +1275,28 @@ function actorPose(a: Agent, preview: boolean) {
         if (key === 'carrier_work_v8_s64' && !available(key)) return sheet('builder_work_site_s64',2,cycle);
         if (key === 'villager_zhiqing_s64' && !available(key))
           return row === 0 ? sheet('farmer_work_hoe_s64',0,cycle) : sheet('builder_work_site_s64',row,cycle);
+        if (key === 'harvest_busy_v12_s64' && !available(key))
+          return row === 2
+            ? sheet(available('carrier_work_v8_s64') ? 'carrier_work_v8_s64' : 'builder_work_site_s64', row === 2 && available('carrier_work_v8_s64') ? 1 : 2, cycle)
+            : sheet('farmer_work_hoe_s64', 2, cycle);
+        if (key === 'pigkeeper_work_v12_s64' && !available(key))
+          return sheet('farmer_work_hoe_s64',row,cycle);
         return sheet(key,row,cycle);
       }
     }
     const coat = raining(a.weatherState)
       ? (['farmer','woman','carrier','builder','crew','youth'].includes(r) ? 'villager_rain_cape_s64' : undefined)
       : a.season !== 'winter' ? undefined
-      : ['farmer','carrier','crew','builder'].includes(r) ? 'villager_winter_male_s64'
-      : ['woman','doctor','teacher'].includes(r) ? 'villager_winter_female_s64' : undefined;
+      : ['farmer','carrier','crew','builder','teacher'].includes(r) ? 'villager_winter_male_s64'
+      : ['woman','doctor'].includes(r) ? 'villager_winter_female_s64' : undefined;
+    if (work || rest) {
+      const appearance = coat === 'villager_rain_cape_s64' ? 'rain_cape'
+        : coat === 'villager_winter_male_s64' ? 'winter_male'
+        : coat === 'villager_winter_female_s64' ? 'winter_female'
+        : r;
+      const standing = idleSprite(appearance, a.row, a.flip);
+      if (standing) return standing;
+    }
     const sprite = sheet(coat && available(coat) ? coat : 'villager_'+r+'_s64',a.row,work || rest ? 2 : Math.floor(p)%8,2,8);
     return work || rest ? { ...sprite, lift } : sprite;
   }

@@ -6,7 +6,7 @@ import { getNextBlueprint } from '../data';
 import { computeHydraulicEffectiveCoverage } from '../engine';
 import { createIsoRenderer, hitIsoNode, getMapAnchor, isNodeVisibleOnMap } from '../pixel/isoRenderer';
 import { preloadIsoSprites, getIsoSpriteProgress } from '../pixel/isoSprites';
-import { WORLD_W, WORLD_H, NODE_ANCHORS } from '../pixel/isoWorld';
+import { WORLD_W, WORLD_H, PIGSTY_ZONE, NODE_ANCHORS, eraFlags } from '../pixel/isoWorld';
 
 const CROP_LABEL: Record<CropFocus, string> = {
   double_rice: '双季水稻',
@@ -50,8 +50,9 @@ const names: Record<MapNodeId, string> = {
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const safeTop = (height: number) =>
   Math.max(height * 0.13, document.querySelector('header')?.getBoundingClientRect().bottom ?? 0) + 4;
-const controls = ['红旗村部', '一队河谷', '二队缓坡', '三队梯田', '四队林坡', '峡谷水库', '1×', '2×'];
+const controls = ['红旗村部', '一队河谷', '二队缓坡', '三队梯田', '四队林坡', '峡谷水库', '输水干渠', '养猪场', '1×', '2×'];
 const zone: Record<string, MapNodeId> = {
+  输水干渠: 'water_canal', 晒谷场: 'hq_granary', 河谷大田: 'team1_valley',
   红旗村部: 'hq_granary',
   一队河谷: 'team1_valley',
   二队缓坡: 'team2_slope',
@@ -78,7 +79,16 @@ export const KarstSandboxMap: React.FC = () => {
   const feedback = useGameStore(s => s.eventFeedback);
   const festivalId = game.activeFestival?.eventId;
   const venue = game.activeFestival?.venue;
-  const clearMap = !!venue || game.phase === 'festival_scene';
+  function squareMeeting(g:typeof game, fb:typeof feedback = null) {
+    const flags=eraFlags(g);
+    const fbId = fb?.eventId;
+    return flags.nightDebate || flags.finalAssembly ||
+      fbId === 'v13_final_1983_mass_assembly' ||
+      Boolean(fbId?.startsWith('v12_mass_')) ||
+      Boolean(fbId?.startsWith('v13_mass_'));
+  }
+  const nightDebate = squareMeeting(game, feedback);
+  const clearMap = nightDebate || !!venue || game.phase === 'festival_scene' || game.phase === 'mourning_scene';
   const { selectNode, toggleNodeBusyIdle, setAssemblyModalOpen, setInfraSupplyModalOpen } =
     useGameStore.getState();
   const selectedNode = selected && isNodeVisibleOnMap(game, selected) ? game.nodes[selected] : null;
@@ -113,14 +123,14 @@ export const KarstSandboxMap: React.FC = () => {
       h = el.clientHeight,
       zoom = 1,
       cx = 1800,
-      cy = 1190,
+      cy = 1280,
       fx = cx,
       fy = cy,
       focus = false;
-    const villageY = () => (zoom === 2 ? 1150 : 1190);
+    const villageY = () => (zoom === 2 ? 1240 : 1280);
     cy = fy = villageY();
     const limit = () => {
-      if (w > WORLD_W || h > WORLD_H) zoom = 2;
+      zoom = Math.max(zoom,Math.ceil(w/WORLD_W),Math.ceil(h/WORLD_H));
       const a = w / (2 * zoom),
         b = h / (2 * zoom);
       cx = clamp(cx, a, WORLD_W - a);
@@ -134,8 +144,9 @@ export const KarstSandboxMap: React.FC = () => {
       return { x: e.clientX - r.left, y: e.clientY - r.top };
     };
     const hit = (p: Point) => {
-      const current = useGameStore.getState().game;
-      if (current.activeFestival || current.phase === 'festival_scene') return null;
+      const st = useGameStore.getState();
+      const current = st.game;
+      if (current.activeFestival || current.phase === 'festival_scene' || current.phase === 'mourning_scene' || squareMeeting(current, st.eventFeedback)) return null;
       const q = unplace(p);
       return hitIsoNode(current, q.x, q.y);
     };
@@ -150,14 +161,25 @@ export const KarstSandboxMap: React.FC = () => {
     };
     const focusZone = (name: string, offsetY = 0) => {
       const river = name === 'riverbank' || name === '河滩';
-      const square = name === 'village' && !!useGameStore.getState().game.activeFestival;
+      const st = useGameStore.getState();
+      const current = st.game;
+      const memorial = current.phase === 'mourning_scene';
+      const inMeeting = squareMeeting(current, st.eventFeedback);
+      const square = name === 'village' && (!!current.activeFestival || memorial || inMeeting);
       const reset = ['overview', '全景', '复位', 'reset', 'all'].includes(name);
       const n = reset
         ? 'hq_granary'
         : (zone[name] ?? (ids.includes(name as MapNodeId) ? (name as MapNodeId) : undefined));
-      if (river || square) {
-        fx = river ? 2130 : 1800;
-        fy = (river ? 1615 : 1215) + offsetY;
+      const farm = name === '养猪场' || name === 'pigsty';
+      if (farm || river || square) {
+        fx = farm ? (PIGSTY_ZONE.left+PIGSTY_ZONE.right)/2 : river ? 2130 : 1800;
+        fy = (farm ? (PIGSTY_ZONE.top+PIGSTY_ZONE.bottom)/2 : river ? 1775 : memorial ? 1260 : 1280) + offsetY;
+        if (square && memorial) zoom = w >= 1440 && h >= 960 ? 2 : 1;
+        if (square && inMeeting) {
+          zoom = 1;
+          // Keep the torch tips below the broadcast strip and the last row above the dialogue.
+          fy = 1198 + h * .23 - 52;
+        }
         // Tall displays can run out of map below the river at 1×.
         if (fy + h / (2 * zoom) > WORLD_H || fx + w / (2 * zoom) > WORLD_W) zoom = 2;
         held.clear();
@@ -170,13 +192,18 @@ export const KarstSandboxMap: React.FC = () => {
       }
       fx = clamp(fx, w / (2 * zoom), WORLD_W - w / (2 * zoom));
       fy = clamp(fy, h / (2 * zoom), WORLD_H - h / (2 * zoom));
-      setActiveZone(controls.find(label => zone[label] === n && !!n) ?? '');
+      setActiveZone(farm ? "养猪场" : controls.find(label => zone[label] === n && !!n) ?? '');
       focus = true;
       selectNode(null);
       return true;
     };
     const api: CameraApi = {
-      getState: () => ({ zoom, panX: cx, panY: cy }),
+      getState: () => {
+        const st = useGameStore.getState();
+        return squareMeeting(st.game, st.eventFeedback)
+          ? {zoom:meetingScale,panX:1800,panY:1198+(h/2-meetingCentre)/meetingScale}
+          : { zoom, panX: cx, panY: cy };
+      },
       setView: (v) => {
         focus = false;
         const X = v.panX ?? v.x,
@@ -194,7 +221,7 @@ export const KarstSandboxMap: React.FC = () => {
       if (name === '1×' || name === '2×') zoomAt(name === '1×' ? 1 : 2, { x: w / 2, y: h / 2 });
       else {
         const state = useGameStore.getState();
-        const covered = state.game.activeFestival && (state.game.phase === 'event_modal' || state.eventFeedback);
+        const covered = squareMeeting(state.game, state.eventFeedback) || (state.game.activeFestival && (state.game.phase === 'event_modal' || state.eventFeedback));
         focusZone(name, covered ? 130 : 0);
       }
     };
@@ -399,6 +426,9 @@ export const KarstSandboxMap: React.FC = () => {
         if (!found) b.style.display = 'none';
       }
     }
+    // The story panel resizes as the speaker and choices change. Frame the whole
+    // assembly in the remaining strip, including the top of the podium and last row.
+    let meetingScale=1, meetingCentre=0;
     let raf = 0,
       last = performance.now(),
       clock = 0;
@@ -442,20 +472,51 @@ export const KarstSandboxMap: React.FC = () => {
       const s = useGameStore.getState(),
         over = pointer && !fingers.size ? hit(pointer) : null;
       el.style.cursor = dragged ? 'grabbing' : over ? 'pointer' : 'grab';
-      const left = Math.round(cx * zoom - w / 2),
-        top = Math.round(cy * zoom - h / 2);
+      const meeting=squareMeeting(s.game, s.eventFeedback);
+      if(meeting){
+        const header=document.querySelector('.village-radio') ?? document.querySelector('header.notice');
+        const panel=document.querySelector('[role="dialog"] .story-frame');
+        const upper=(header?.getBoundingClientRect().bottom??60)+5;
+        const lower=(panel?.getBoundingClientRect().top??h)-6;
+        const minWorldScale = Math.max(w / WORLD_W, h / WORLD_H);
+        meetingScale=Math.max(minWorldScale, Math.min(1,w/740,Math.max(1,lower-upper)/444));
+        meetingCentre=(upper+lower)/2;
+      }
+      const scale = meeting ? meetingScale : s.game.phase==='mourning_scene' && zoom===1 ? Math.min(1,Math.max(w/700,h/2400)) : zoom;
+      const left = meeting
+        ? Math.round(clamp(1800 * scale - w / 2, 0, Math.max(0, WORLD_W * scale - w)))
+        : Math.round(cx * scale - w / 2);
+      const top = meeting
+        ? Math.round(clamp(1198 * scale - meetingCentre, 0, Math.max(0, WORLD_H * scale - h)))
+        : Math.round(cy * scale - h / 2);
+      if(meeting){
+        c.resetTransform(); c.fillStyle='#26251e'; c.fillRect(0,0,w,h);
+      }
       c.imageSmoothingEnabled = false;
-      c.setTransform(zoom, 0, 0, zoom, -left, -top);
-      const effectiveTimeOfDay = s.eventFeedback?.timeOfDay ?? s.game.timeOfDay;
-      const renderGame = effectiveTimeOfDay === s.game.timeOfDay ? s.game : { ...s.game, timeOfDay: effectiveTimeOfDay };
+      c.setTransform(scale, 0, 0, scale, -left, -top);
+      const fbId = s.eventFeedback?.eventId;
+      const isFinalReceipt = fbId === 'v13_final_1983_mass_assembly';
+      const isMassReceipt = Boolean(fbId?.startsWith('v12_mass_') || fbId?.startsWith('v13_mass_'));
+      const effectiveTimeOfDay = isFinalReceipt
+        ? 'dusk'
+        : isMassReceipt
+          ? 'night'
+          : (s.eventFeedback?.timeOfDay ?? s.game.timeOfDay);
+      const renderGame = isFinalReceipt
+        ? { ...s.game, phase: 'final_assembly_scene' as const, timeOfDay: 'dusk' as const }
+        : isMassReceipt
+          ? { ...s.game, phase: 'event_modal' as const, activeEvent: s.game.activeEvent ?? ({ id: fbId! } as NonNullable<typeof s.game.activeEvent>), timeOfDay: 'night' as const }
+          : effectiveTimeOfDay === s.game.timeOfDay
+            ? s.game
+            : { ...s.game, timeOfDay: effectiveTimeOfDay };
       renderer(
         c,
         renderGame,
         clock,
-        left / zoom,
-        top / zoom,
-        w / zoom,
-        h / zoom,
+        left / scale,
+        top / scale,
+        w / scale,
+        h / scale,
         s.upgradeCelebration?.nodeId ?? null,
       );
       layoutLabels();
@@ -469,10 +530,11 @@ export const KarstSandboxMap: React.FC = () => {
     };
   }, [selectNode, sessionId]);
   useEffect(() => {
-    if (venue && (game.phase === 'event_modal' || game.phase === 'festival_scene' || feedback)) {
+    if (game.phase === 'mourning_scene' || nightDebate) controller.current('village');
+    else if (venue && (game.phase === 'event_modal' || game.phase === 'festival_scene' || feedback)) {
       controller.current(venue === 'riverbank' ? 'riverbank' : 'village');
     }
-  }, [festivalId, venue, game.phase, feedback, sessionId]);
+  }, [festivalId, venue, game.phase, feedback, sessionId, nightDebate]);
   return (
     <main
       ref={containerRef}

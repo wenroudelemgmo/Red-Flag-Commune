@@ -3,7 +3,7 @@ import { art, cell, type Sizes } from './isoSprites';
 import { BUILDING_LIGHTS, drawBuildingWindowLights, phaseColor, smoothstep, lampGain, targetPhase, type LightEmitter } from './buildingLights';
 import { noise, seasons } from './isoPalette';
 import {
-  buildings,
+  buildings, houses, shed, pigsty, meadow, ARCHES, PIGSTY_ZONE, DRYING_MATS, RAIN_PUDDLES,
   WORLD_W,
   north,
   south,
@@ -14,7 +14,7 @@ import {
   nearPath,
   ridges,
   details,
-  ROAD_EDGES,
+  ROAD_EDGES, visibleRoad, COVERED_MATS, yardMode, terraceAccess,
   roadPoints,
   bounds,
   fields,
@@ -33,9 +33,9 @@ import {
   type XY,
 } from './isoWorld';
 import { ground, line, oval, coveredMats, dry } from './ground';
-import { water, waterfall, boat, wake, distribution, aqueductWater, riverReflections } from './water';
+import { water, waterfall, boat, wake, distribution, aqueductWater, riverReflections, puddles } from './water';
 import { dimensions } from './spriteDimensions';
-import { pose, createVillage } from './isoEntities';
+import { pose, createVillage, isHumanAgent, isFieldWorker } from './isoEntities';
 export { isNodeVisibleOnMap };
 export function getMapAnchor(id: MapNodeId) {
   const [x, y] = NODE_ANCHORS[id];
@@ -61,7 +61,7 @@ export function hitIsoNode(g: GameState, x: number, y: number, sizes: Sizes = ar
   const [lo, hi] = lake(x);
   if ((x >= 230 && x <= 870 && y >= lo && y <= hi) || ((x - 520) / 90) ** 2 + ((y - 585) / 36) ** 2 <= 1)
     return 'water_reservoir';
-  if (x >= 1500 && x <= 2100 && y >= 1110 && y <= 1390) return 'hq_granary';
+  if(plazaClearance(x,y,0,0) && y>=1025) return 'hq_granary';
   return fieldAt(x, y)?.id ?? null;
 }
 type C = CanvasRenderingContext2D;
@@ -71,18 +71,123 @@ type Vertical = ObjectAt & {
   flip?: boolean;
   crop?: number;
   poleIdx?: number;
+  clearing?: MapNodeId;
+  chalk?: string;
+  kind?: Kind;
   mist?: number;
   actor?: ReturnType<typeof pose>;
 };
-const poleCoords: XY[] = [
-  [712, 532],
-  [910, 627],
-  [1120, 655],
-  [1320, 685],
-  [1550, 777],
-  [1610, 938],
-  [1504, 1185],
+// x, y, parent index, lamp number. All poles stand clear of roads & buildings; wires clear all roofs.
+const poleCoords:[number,number,number,number][]=[
+  [1195,388,-1,0],[1595,480,0,0],[1582,910,1,0],
+  [1568,1106,2,1],[1334,1480,3,0],[994,1460,4,2],
+  [2020,495,1,0],[2020,1024,6,0],[2140,1106,7,3],[2480,1035,7,0],
+  [2872,1044,9,0],[3312,1045,10,0],[3312,1235,11,4],[1966,1630,8,0],[2015,1860,13,5],
 ];
+export function powerGrid(g:GameState) {
+  if(g.nodes.water_reservoir.level<3) return [];
+  const grid=poleCoords.slice(0,g.year>=1971||g.nodes.slot_industry.level>=2?poleCoords.length:6);
+  if(eraFlags(g).memorialScene) grid[3]=[1648,1100,2,1];
+  return grid;
+}
+const isLamp=(idx=0)=>!!poleCoords[idx][3];
+export const transformer:XY=[1170,572];
+// Two ceramic insulators on the roof H-frame: [0]=SW insulator (left), [1]=NE insulator (right).
+export const transformerTerminals:[XY,XY]=[[1164,465],[1176,463]];
+export const damWireOrigins:[XY,XY]=[[722,422],[745,428]];
+export const damWireOrigin:XY=damWireOrigins[0];
+export function gridTerminal(index:number,side:number,grid=poleCoords):XY {
+  const [x,y]=grid[index];
+  // Lower service taps skirt the granary facade when the memorial lamp moves east.
+  if(index===3 && x===1648) return [x-10,y-(side<0?84:74)];
+  return isLamp(index) ? [x-10,y-(side<0?143:123)] : [x+side,y-137];
+}
+export function spanSag(x:number,y:number,u:number,v:number):number {
+  const steps=Math.max(1,Math.ceil(Math.max(Math.abs(u-x),Math.abs(v-y))));
+  const isDamTakeoff=damWireOrigins.some(([ox,oy])=>ox===x && oy===y);
+  return isDamTakeoff ? Math.min(18,steps*.045) : Math.min(42,steps*.095);
+}
+export function gridSpans(g:GameState):[XY,XY][] {
+  const grid=powerGrid(g);
+  if(!grid.length) return [];
+  const spans:[XY,XY][]=[];
+  for(const d of [-14,14]){
+    const side=d<0?0:1;
+    // Physically consistent 3D pairing: dam NW [0] -> xfmr NE [1], dam SE [1] -> xfmr SW [0].
+    spans.push([damWireOrigins[side],transformerTerminals[1-side]]);
+    // Outgoing Pole-0 span: xfmr SW [0] -> Pole-0 left (-14), xfmr NE [1] -> Pole-0 right (+14).
+    const xTerm=transformerTerminals[side];
+    grid.forEach(([,,parent],index)=>{
+      let start:XY=parent<0?xTerm:gridTerminal(parent,d,grid);
+      if(index===3 && grid[3][0]===1648){
+        const elbow:XY=[1582+d,1016+side*10];
+        spans.push([start,elbow]); start=elbow;
+      }
+      spans.push([start,gridTerminal(index,d,grid)]);
+    });
+  }
+  return spans;
+}
+function drawGrid(c:C,g:GameState) {
+  const spans=gridSpans(g);
+  if(!spans.length) return;
+  c.fillStyle='#39333b';
+  for(const [[x,y],[u,v]] of spans){
+    const steps=Math.max(1,Math.ceil(Math.max(Math.abs(u-x),Math.abs(v-y))));
+    const sag=spanSag(x,y,u,v);
+    for(let i=0;i<=steps;i++){
+      const t=i/steps;
+      c.fillRect(Math.round(x+(u-x)*t),Math.round(y+(v-y)*t+sag*(Math.cosh(1)-Math.cosh(2*t-1))),1,1);
+    }
+  }
+}
+export function objectDepth(a: { key: string; y: number; id?: MapNodeId }) {
+  return a.key === 'bridge_wide_v13'
+    ? bridge.y - 211
+    : a.key === 'pigsty_pen_v12'
+      ? a.y - 98
+      : a.key.startsWith('house_') || (a.id && slots[a.id] && a.key !== 'reservoir_dam_wide_t3')
+        ? a.y - 42
+        : a.y;
+}
+export function seasonalTreeKey(key: string, season: GameState['season']): string {
+  if (key === 'tree_pomelo_v11') {
+    return season === 'spring'
+      ? 'tree_pomelo_spring_v12'
+      : season === 'summer'
+        ? 'tree_pomelo_summer_v12'
+        : season === 'winter'
+          ? 'tree_pomelo_winter_v12'
+          : 'tree_pomelo_v11';
+  }
+  if (key === 'tree_osmanthus_v11') return season === 'autumn' ? 'tree_osmanthus_v11' : 'tree_osmanthus_green_v12';
+  if (key === 'tree_tung_v5') {
+    return season === 'spring' ? 'tree_tung_spring_v12' : season === 'winter' ? 'tree_tung_winter_v12' : 'tree_tung_v5';
+  }
+  if (key === 'tree_willow_v11') {
+    return season === 'autumn' ? 'tree_willow_autumn_v12' : season === 'winter' ? 'tree_willow_winter_v12' : 'tree_willow_v11';
+  }
+  if (key === 'tree_banana_v11') return season === 'winter' ? 'tree_banana_winter_v12' : 'tree_banana_v11';
+  return key;
+}
+export function treeSwayShifts(x: number, y: number, t: number, weatherState: GameState['weatherState']): [number, number, number, number] {
+  const gust = weatherState === 'typhoon_gust' ? 2.1 : weatherState === 'cold_dew_wind' ? 1.6 : weatherState === 'monsoon_rain' ? 1.25 : 1.0;
+  const freq = weatherState === 'typhoon_gust' ? 3.2 : weatherState === 'cold_dew_wind' ? 2.4 : 1.5;
+  const maxShift = gust > 1.3 ? 4 : 2;
+  const amp = gust > 1.3 ? 1.6 * gust : 1.25;
+  const ph = t * freq + x * 0.017 + y * 0.011;
+  return [0, 1, 2, 3].map((b) => {
+    const weight = (4 - b) / 4;
+    const raw = (Math.sin(ph - b * 0.52) + 0.3 * Math.sin(ph * 1.85 + b * 0.7)) * weight * amp;
+    return Math.max(-maxShift, Math.min(maxShift, Math.round(raw)));
+  }) as [number, number, number, number];
+}
+export function stepPuddleWetness(current: number, dt: number, weatherState: GameState['weatherState']): number {
+  const isRain = weatherState === 'monsoon_rain' || weatherState === 'typhoon_gust';
+  if (isRain) return Math.min(1, current + dt * 0.45);
+  const evapRate = weatherState === 'spring_drought' ? 1 / 14 : 1 / 20;
+  return Math.max(0, current - dt * evapRate);
+}
 export function wind(x: number, y: number, t: number) {
   const g1 = Math.sin(t * 0.55 - x * 0.0024 - y * 0.0011),
     g2 = Math.sin(t * 0.27 + x * 0.0013 - y * 0.0021);
@@ -92,35 +197,301 @@ function spriteSize(key:string) {
   const img=art[key];
   return img ? [img.width,img.height] : dimensions[key] ?? [300,240];
 }
-function plazaClearance(x:number,y:number) {
-  // Include half a 64px cell and its height above the footing.
-  return x>=1438 && x<=2162 && y>=935 && y<=1450;
+const roads = ROAD_EDGES.map(e=>{
+  const p=roadPoints(e),xs=p.map(v=>v[0]),ys=p.map(v=>v[1]);
+  const plazaInternal = e.from==='square' && (e.to==='squareS' || e.to==='speechSpot') || e.from==='squareW' && e.to==='poster';
+  return {e,p,w:e.width/2,l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...ys),b:Math.max(...ys),plazaInternal};
+});
+const speechZones:XY[] = [[1800,1216],[1782,1251],[1818,1251],[1800,1271],[1766,1284],[1834,1284],
+  [1560,1272],[1492,1290],[1524,1296],[1592,1296],[1626,1290]];
+// Transparent margins above the roof and below the fence, measured in 32px PNG columns.
+const margins:Record<string,number[][]>={
+  house_garden_cottage_v11:[[86,51,38,29,18,8,6,16,47],[24,10,5,3,2,4,6,19,37]],
+  house_creek_timber_v11:[[65,52,40,26,13,22,28,28,60,69],[47,29,17,10,2,7,23,36,51,156]],
+  house_horsehead_v11:[[73,39,5,3,20,32,48,47,61],[57,34,21,16,2,3,20,36,50]],
+  house_pepper_loft_v11:[[55,44,35,26,15,3,9,10,40],[15,12,10,8,6,3,4,12,23]],
+  house_stilt_slope_v6:[[65,52,39,28,17,4,3,23,36,60,194],[32,15,1,1,1,1,9,25,42,58,75]],
+  house_brick_v5:[[62,48,35,23,30,30,57],[27,13,1,1,1,8,22]],
+  house_clay_v5:[[29,20,10,2,9,5,29],[34,23,10,3,10,24,37]],
+  house_earth_courtyard_v6:[[54,39,31,23,14,3,4,4,35,53,68],[30,12,3,1,1,5,7,7,22,36,49]],
+};
+export function placementContext(g?:GameState){
+const reserved = [...houses,shed,basin,bridge,
+  {key:'karst_gorge_left_v6',x:286,y:455},{key:'karst_gorge_right_v6',x:820,y:498},
+  ...ARCHES.map(([x,y])=>({x,y,key:'aqueduct_arch_v5'})),
+  ...Object.entries(slots).flatMap(([id,key])=>{
+    if(g && !isNodeVisibleOnMap(g,id as MapNodeId)) return [];
+    const [x,y]=NODE_ANCHORS[id as MapNodeId];
+    return [1,2,3].map(i=>({x,y,key:key+'_t'+Math.min(i,id==='slot_militia'?2:3)}))
+      .concat(id.startsWith('slot_') ? [{x,y,key:'construction_site_v5'}] : []);
+  })].flatMap(a=>{
+    const [w,h]=dimensions[a.key];
+    const l=Math.floor(a.x-w/2),r=Math.ceil(a.x+w/2),t=a.y-h,b=a.y;
+    const profile=margins[a.key];
+    return profile ? profile[0].map((dy,i)=>({l:l+i*32,r:Math.min(r,l+i*32+32),t:t+dy,b:b-profile[1][i]})) : [{l,r,t,b}];
+  }).concat([{l:pigsty.x-160,r:pigsty.x+160,t:pigsty.y-172,b:pigsty.y}]);
+  const lights=(g?buildings(g):houses).flatMap(a=>{
+    const [w,h]=dimensions[a.key];
+    return (BUILDING_LIGHTS[a.key]??[]).map(l=>({x:a.x-Math.round(w/2)+l.x,y:a.y-h+l.y,w:l.w,h:l.h}));
+  });
+  return {reserved,lights, roads:g?roads.filter(r=>visibleRoad(g,r.e)):roads,
+    doors:DOOR_ANCHORS.filter(d=>!g || !d.id.startsWith('slot_') || isNodeVisibleOnMap(g,d.id as MapNodeId))};
 }
-const newTrees=['tree_pomelo_v11','tree_banana_v11','tree_osmanthus_v11','tree_pine_v11','tree_willow_v11'];
+const permanent=placementContext();
+const houseBoxes=houses.map(({key,x,y})=>{
+  const [w,h]=dimensions[key];
+  return {l:Math.floor(x-w/2),r:Math.ceil(x+w/2),t:y-h,b:y};
+});
+const accessPaths=[terraceAccess(0),terraceAccess(7)];
+// Cache each column so a footprint tests every pixel, including tapered field ends.
+const terraces = Array.from({length:WORLD_W},(_,x)=>fields
+  .filter(f=>x>=f.left && x<=f.right).map(f=>f.edges(x)));
+type Kind = 'tree'|'rock'|'pole'|'detail'|'grass'|'foliage'|'fixture'|'trough'|'festival';
+const landmarkVisual:[number,number][] = [
+  [40,148],[60,106],[54,102],[62,110],
+  [62,138],[62,134],[58,124],[24,102],
+];
+const noticeVisual:[number,number][] = [
+  [40,88],[30,96],[59,100],[47,114],
+  [46,90],[46,98],[42,88],[39,80],
+];
+const detailVisual:[number,number][] = [
+  [44,94],[42,100],[54,70],[56,80],
+  [48,64],[56,92],[52,80],[48,78],
+];
+const rockVisual:[number,number][] = [
+  [40,66],[33,78],[40,52],[42,42],
+  [39,46],[42,58],[33,72],[41,58],
+];
+const v9Visual:[number,number][] = [
+  [23,56],[20,48],[23,42],[19,49],
+  [18,54],[30,42],[8,54],[26,46],
+];
+const rackSplitVisual:[number,number][] = [
+  [58,86],[58,70],
+];
+const plazaV13Visual:[number,number][] = [
+  [40,36],[53,76],[33,31],[54,70],
+  [48,78],[28,63],[34,50],[40,24],
+];
+export function footprint(a:Vertical):[number,number,Kind] | undefined {
+  if(a.scale && a.scale!==1){
+    const [w,h,k]=footprint({...a,scale:1})!;
+    return [Math.ceil(w*a.scale),Math.ceil(h*a.scale),k];
+  }
+  if(a.key.startsWith('tree_')) {
+    const [width,height]=dimensions[a.key];
+    return [Math.ceil(width/2),height,'tree'];
+  }
+  if(a.key==='prop_loudspeaker_v5') return [28,140,'fixture'];
+  if(a.key==='pole') return [22,152,'pole'];
+  const sheet=propSheets[a.key];
+  if(!sheet) return;
+  const [cols,,height]=sheet;
+  const idx=(a.row??0)*4+(a.frame??0);
+  if(a.key==='plaza_landmarks_v11') {
+    const [w,h]=landmarkVisual[idx]??[64,152];
+    return [w,h,a.kind??'fixture'];
+  }
+  if(a.key==='era_noticeboards_v11') {
+    const [w,h]=noticeVisual[idx]??[48,110];
+    return [w,h,a.kind??'detail'];
+  }
+  if(a.key==='village_details_v11') {
+    const [w,h]=detailVisual[idx]??[54,90];
+    return [w,h,a.kind??'detail'];
+  }
+  if(a.key==='drying_racks_split_v12') {
+    const [w,h]=rackSplitVisual[a.frame??0]??[58,86];
+    return [w,h,a.kind??'detail'];
+  }
+  if(a.key==='event_plaza_props_v13') {
+    const [w,h]=plazaV13Visual[idx];
+    return [w,h,a.kind??'detail'];
+  }
+  if(a.key==='karst_rocks_v11') {
+    const [w,h]=rockVisual[idx]??[42,66];
+    return [w,h,a.row===1 && a.frame===1?'trough':'rock'];
+  }
+  if(a.key==='festival_night_props_v9') {
+    const [w,h]=v9Visual[idx]??[24,56];
+    return [w,h,a.kind??'festival'];
+  }
+  const w=Math.ceil(dimensions[a.key][0]/(2*cols));
+  if(a.key.startsWith('foliage_') || a.key==='plants_variants_v12')
+    return [w,height,!a.row && a.frame===3 && a.key.endsWith('_v11')?'rock':'foliage'];
+  return [w,height,a.kind??'detail'];
+}
+function plazaClearance(x:number,y:number,w=0,h=0) {
+  return x+w>=1416 && x-w<=2184 && y+8>=1025 && y-h<=1440;
+}
+export const villageShade=(x:number,y:number)=>x>=1200&&x<=2400&&y>=1000&&y<=1750;
+const caneGrove=(x:number,y:number)=>x>=3470&&x<=4170&&y>=1015&&y<=1650;
+export function treeRoot(x:number,y:number){return villageShade(x,y)||caneGrove(x,y)?10:24}
+export function safeSpot(x:number,y:number,w:number,h:number,kind:Kind,ctx=permanent) {
+  const {reserved,roads,doors}=ctx;
+  if(x>=2570 && x<=3550 && y<1040 && accessPaths.some(p=>nearPath(x,y,p,(kind==='tree'?24:w)+8))) return false;
+  const tree=kind==='tree', northLine=y>=1094 && y<=1108 && x>=1480 && x<=2140 && ['pole','fixture','festival'].includes(kind);
+  const footW=tree?treeRoot(x,y):w, footH=tree&&footW===10?12:Math.min(h,28), footT=y-footH;
+  const l=x-footW,r=x+footW,t=tree||northLine?footT:y-h,b=y+(kind==='trough'?1:8);
+  if(l<0 || r>=WORLD_W || t<0 || b>=WORLD_H) return false;
+  const touches=(z:typeof PIGSTY_ZONE)=>l<=z.right && r>=z.left && t<=z.bottom && b>=z.top;
+  if(kind==='trough'){
+    if(l<PIGSTY_ZONE.left || r>PIGSTY_ZONE.right || t<PIGSTY_ZONE.top || b>PIGSTY_ZONE.bottom) return false;
+  } else if(touches({...PIGSTY_ZONE,bottom:PIGSTY_ZONE.bottom+56})) return false;
+  if(kind!=='festival' && kind!=='pole' && (touches(RIVERBANK_FESTIVAL)||touches(meadow))) return false;
+  // Only purpose-built plaza fixtures and event sets may occupy the paved margins.
+  if(kind!=='fixture' && kind!=='pole' && kind!=='festival' && plazaClearance(x,y,footW,y-t)) return false;
+  if(reserved.some(o=>r>=o.l && l<=o.r && b>=o.t && t<=o.b)) return false;
+  if(!tree&&kind!=='detail'&&houseBoxes.some(o=>r>=o.l&&l<=o.r&&b>=o.t&&t<=o.b)) return false;
+  // Festival sets are only instantiated when dryingYard removes all mats and speeches stop.
+  if(kind!=='festival' && DRYING_MATS.some(m=>l<=m.x+m.w && r>=m.x && t<=m.y+m.h && b>=m.y)) return false;
+  if(!northLine && kind!=='festival' && speechZones.some(([a,b])=>Math.hypot(a-x,b-y)<footW+20)) return false;
+  if(doors.some(d=>Math.hypot(d.x-x,d.y-y)<footW+36)) return false;
+  const skipPlaza=kind==='festival';
+  if(roads.some(o=>{
+    if(skipPlaza && o.plazaInternal) return false;
+    const d=o.w+(tree?30:footW+4);
+    return x>=o.l-d && x<=o.r+d && y>=o.t-d && y<=o.b+d && nearPath(x,y,o.p,d);
+  })) return false;
+  if(tree){
+    if(plazaClearance(x,y,w,h) || (x+w>=1955&&x-w<=2280&&y>=1710&&y-h<=1838)) return false;
+    if(x>=2184 && x<=2400 && y>=1310 && y<=1460) return false; // winnowing apron
+    if(ctx.lights.some(p=>Math.abs(p.x-x)<=w+p.w/2+4 && p.y+p.h/2>=y-h && p.y-p.h/2<=y)) return false;
+    if(doors.some(d=>Math.abs(d.x-x)<w+16 && d.y>=y-h && d.y<=y+8)) return false;
+    if(!clearCrown(x,y-28,2*w,h-28,false,roads,true)) return false;
+  } else if(!northLine && !clearCrown(x,b,2*w,b-t,skipPlaza,roads)) return false;
+  for(let u=Math.max(0,x-footW-22);u<=Math.min(WORLD_W-1,x+footW+22);u++)
+    for(const [a,z] of terraces[u]) if(b>=a-20 && footT<=z+20) return false;
+  for(let u=x-footW;u<=x+footW;u+=4)
+    for(let v=footT;v<=b+3;v+=8)
+      if(wet(u,v,1,6)||wet(u,v,3,6)) return false;
+  return true;
+}
+const newTrees=['tree_pomelo_v11','tree_banana_v11','tree_osmanthus_v11','tree_pine_v11','tree_willow_v11',
+  'tree_tung_v5','tree_banyan_v5','tree_camphor_v6','tree_chinaberry_v12'];
+function clearCrown(x:number,y:number,width:number,height:number,skipPlaza=false,paths=roads,tree=false) {
+  const half=width/2;
+  // Continuous segment clipping, including road width and shoulders.
+  for(const road of paths){
+    if(skipPlaza && road.plazaInternal) continue;
+    const pad=tree?road.w*.45:road.w+4,l=x-half-pad,r=x+half+pad,t=y-height-pad,b=y+pad;
+    if(road.r<l || road.l>r || road.b<t || road.t>b) continue;
+    for(let i=1;i<road.p.length;i++){
+      const [ax,ay]=road.p[i-1], [bx,by]=road.p[i];
+      if(Math.max(ay,by)<t || Math.min(ay,by)>b) continue;
+      const at=(v:number)=>ax+(bx-ax)*Math.max(0,Math.min(1,(v-ay)/(by-ay)));
+      const u=ay===by?ax:at(t),v=ay===by?bx:at(b);
+      if(Math.max(u,v)>=l && Math.min(u,v)<=r) {
+        if(skipPlaza && Math.max(Math.min(u,v),l)>=1416 && Math.min(Math.max(u,v),r)<=2184 &&
+          Math.max(Math.min(ay,by),t)>=1025 && Math.min(Math.max(ay,by),b)<=1440) continue;
+        return false;
+      }
+    }
+  }
+  return true;
+}
 export function scenery(g: GameState) {
-  const objects: Vertical[] = buildings(g),
-    trees: ObjectAt[] = [];
-  const tree = (x: number, y: number, k: number) => {
-    const a = { key: ['tree_bamboo_v5', 'tree_tung_v5', 'tree_banyan_v5', 'tree_camphor_v6'][k], x, y };
-    const species=newTrees[Math.floor(noise(x*17+y)*newTrees.length)];
-    if (art[species] && noise(x-y)>.38) a.key=species;
-    trees.push(a);
-    objects.push(a);
-  };
+  const objects:Vertical[]=buildings(g), trees:ObjectAt[]=[];
+  const placed:Vertical[]=[], ctx=placementContext(g);
+  const placedSizes=new Map<Vertical,[number,number,Kind]>();
+  const crowd=g.activeFestival ? createVillage(g).agents.filter(a=>a.festivalKind) : [];
+  function place(a:Vertical,range=0) {
+    const [w,h,kind]=footprint(a)!;
+    const tryAt=(x:number,y:number)=>{
+      if(!safeSpot(x,y,w,h,kind,ctx)) return false;
+      if(placed.some(p=>{
+        const [pw,ph,pkind]=placedSizes.get(p)!;
+        if(kind==='tree'||pkind==='tree'){
+          if(kind==='tree' && (pkind==='detail'||pkind==='fixture'||pkind==='pole') &&
+            y>p.y && y-h*.85<p.y && Math.abs(x-p.x)<w+pw) return true;
+          if(pkind==='tree' && (kind==='detail'||kind==='fixture'||kind==='pole') &&
+            p.y>y && p.y-ph*.85<y && Math.abs(x-p.x)<pw+w) return true;
+          if(kind==='tree'&&pkind==='tree') {
+            const dense=caneGrove(x,y)||villageShade(x,y);
+            return (Math.abs(x-p.x)<=48 && Math.abs(y-p.y)<=36) ||
+              (dense ? Math.hypot(x-p.x,y-p.y)<50 : Math.hypot(x-p.x,(y-p.y)*1.45)<Math.max(56,(w+pw)*.54));
+          }
+          return Math.abs(p.x-x)<(kind==='tree'?24: w)+(pkind==='tree'?24:pw)+6 && Math.abs(y-p.y)<38;
+        }
+        return Math.abs(p.x-x)<w+pw+5 && y-h<=p.y+8 && p.y-ph<=y+8;
+      })) return false;
+      if(kind==='festival' && crowd.some(a=>{
+        const b=a.mingleBox;
+        return x>=(b?.left??a.x)-14 && x<=(b?.right??a.x)+14 &&
+          y>=(b?.top??a.y)-10 && y<=(b?.bottom??a.y)+10;
+      })) return false;
+      a.x=x; a.y=y;
+      objects.push(a); placed.push(a); placedSizes.set(a,[w,h,kind]);
+      if(kind==='tree') trees.push(a);
+      return true;
+    };
+    if(tryAt(a.x,a.y)) return a;
+    for(let d=6;d<=range;d+=6) for(let j=0;j<16;j++){
+      const angle=j*Math.PI/8;
+      if(tryAt(a.x+Math.round(d*Math.cos(angle)),a.y+Math.round(d*Math.sin(angle)))) return a;
+    }
+  }
+  const prop=(x:number,y:number,frame:number,row=0,key='village_props_v6',kind:Kind='detail',range=0)=>
+    place({x,y,frame,row,key,kind},range);
+  const flags=eraFlags(g);
+  const grid=powerGrid(g);
+  for(const [poleIdx,[x,y]] of grid.entries()) place({key:'pole',x,y,poleIdx});
+  if(grid.length) prop(...transformer,3,0,'era_noticeboards_v11');
+  if(flags.posters && isNodeVisibleOnMap(g,'slot_education')) prop(1038,1172,1,0,'plaza_landmarks_v11','fixture');
+  prop(1070,1050,1,0,'village_details_v11','detail',36);
+  prop(2445,1385,0,1,'village_details_v11','detail',36);
+  // Pigweed chopping block, green fodder basket, and wooden bucket outside the collective pigsty pen.
+  prop(3023,1784,3,1,'event_plaza_props_v13','detail');
+  place({key:'prop_loudspeaker_v5',x:flags.memorialScene?1488:1498,y:1104});
+  const landmark=(x:number,y:number,frame:number,row=0,range=36)=>
+    prop(x,y,frame,row,'plaza_landmarks_v11','fixture',range);
+  landmark(1934,1104,0,0,0);
+  if(flags.nightDebate) prop(1800,1102,3,0,'event_plaza_props_v13','fixture',0);
+  if(flags.memorialScene) {
+    prop(1800,1102,0,1,'event_plaza_props_v13','fixture');
+    // Keep both wreaths outside the mast's full silhouette.
+    for(const x of [1582,2018]) prop(x,1106,1,1,'event_plaza_props_v13','fixture');
+  }
+  if(flags.posters) landmark(1656,1102,1,0,0);
+  if(flags.finalAssembly || (flags.assembly && !flags.festival)) landmark(1800,1102,3,0,0);
+  if(flags.finalAssembly) place({x:1656,y:1102,key:'era_noticeboards_v11',kind:'fixture',frame:0,row:0, chalk:'社员大会'});
+  else if(!flags.festival && !flags.posters && !grid.length) landmark(1656,1102,3,1,0);
+  if(g.year<=1965 || g.year>=1979)
+    place({x:2056,y:1104,frame:g.year>=1979?1:g.year<1958?0:g.year<1962?1:2,row:Number(g.year>=1979),key:'era_noticeboards_v11',kind:'fixture',scale:.69});
+  else if(!flags.festival && !flags.memorialScene) place({x:2056,y:1104,frame:2,row:0,key:'plaza_landmarks_v11',kind:'fixture',scale:.69});
+  if(g.year>=1971 && g.nodes.slot_industry.level && !g.nodes.slot_industry.underConstruction)
+    prop(526,1618,0,1,'era_noticeboards_v11','detail',36);
+  if(g.year>=1983) for(const i of [2,3]) prop(i===2?1540:1840,i===2?2110:2160,i,1,'era_noticeboards_v11','detail',36);
+  objects.push(bridge,basin,pigsty,{key:'karst_gorge_left_v6',x:286,y:455},{key:'karst_gorge_right_v6',x:820,y:498});
+  if(g.nodes.water_canal.level>=3) for(const [x,y] of ARCHES)
+    objects.push({key:'aqueduct_arch_v5',x,y,flip:true,id:'water_canal'});
   const hillLimit=(x:number)=>Math.min(435,244+Math.max(0,Math.abs(x-2390)-270)*.56);
-  for (let i = 0; i < 48; i++) {
-    const x = (i % 24) * 157 - 35 + Math.round(noise(i) * 50);
+  for (let i = 0; i < 56; i++) {
+    const x = (i % 28) * 157 - 35 + Math.round(noise(i) * 50);
     const y = Math.round(
-      (i < 24 ? 150 : x < 980 ? 191 : 330) + noise(i + 42) * (i < 24 ? 49 : x < 980 ? 15 : 54),
+      (i < 28 ? 150 : x < 980 ? 191 : 330) + noise(i + 42) * (i < 28 ? 49 : x < 980 ? 15 : 54),
     );
     objects.push({
       x,
       y: Math.min(y,Math.round(hillLimit(x))-31),
       key: ['karst_peak_1_v5', 'karst_peak_2_v5', 'karst_peak_3_v6'][i % 3],
-      mist: i < 24 ? 0.55 : 0.06,
+      mist: i < 28 ? 0.55 : 0.06,
       flip: i % 2 === 1,
     });
   }
+  // Place distinct bamboo groves before general foothill trees so all 5 groves (15 bamboo, mixed V5 + dense V12) land cleanly.
+  const bambooSpots:XY[] = [
+    [100,215],[100,590],[105,715],
+    [1000,255],[1160,289],[1320,253],
+    [1860,255],[2020,289],[2180,253],
+    [3250,280],[3410,314],[3570,278],
+    [3720,265],[3880,299],[4040,263],
+  ];
+  const isBamboo = (key: string) => key === 'tree_bamboo_v5' || key === 'tree_bamboo_dense_v12';
+  bambooSpots.forEach(([x,y], idx) =>
+    place({key: idx % 3 === 1 ? 'tree_bamboo_dense_v12' : 'tree_bamboo_v5', x, y}, 72),
+  );
   for (let x = 0; x < WORLD_W + 60; x += 85) {
     const y = x < 980 ? Math.floor(lake(x)[0]) - 7 : Math.min(Math.round(hillLimit(x)),384 + Math.round(44 * noise(x)));
     objects.push({
@@ -129,199 +500,121 @@ export function scenery(g: GameState) {
       y: Math.min(y, x < 980 ? 208 : 450),
       frame: Math.floor(noise(x + 33) * 3),
     });
-    if (!wet(x, y - 20, 3, 25) && !wet(x, y - 20, 1, 25)) tree(x, y - 20, Math.floor(noise(x + 17) * 4));
   }
-  for (const id of Object.keys(slots) as MapNodeId[])
-    if (!isNodeVisibleOnMap(g, id)) {
-      const [x, y] = NODE_ANCHORS[id];
-      for (let j = 0; j < 5; j++) tree(x - 116 + j * 58, y - 24 - Math.round(noise(x + j) * 85), (j + 3) % 4);
+  // Reserve the working yards before decorative trees compete for their space.
+  const dryAutumn=g.season==='autumn' && !['monsoon_rain','typhoon_gust'].includes(g.weatherState);
+  // Surveyed against max-tier envelopes so upgrades never move a neighbour's laundry.
+  for(const [x,y,scale,frame,r] of [[192,1653,.7,0,0],[2824,1222,.7,1,12],[1412,976,.7,0,0],
+    [1018,950,.7,1,24],[3462,1364,.7,0,0],[1146,1220,.7,1,0]])
+    place({x,y,scale,frame,row:0,key:'drying_racks_split_v12'},r);
+  for(const [x,y,scale,index] of [[1148,962,.55,5],[1330,963,.56,5],[2335,1230,.56,5],
+    [2479,1175,.56,7],[993,995,.56,7],[1498,955,.56,7],[2220,1220,.56,2],[2568,976,.56,2],
+    [3679,1236,.56,0],[996,1615,.56,0],[2449,1232,.5,0]])
+    if(index || dryAutumn) place({x,y,scale,key:'village_details_v11',frame:index%4,row:index>>2});
+  for(const [x,y] of [[2254,1428],[2224,984]]) place({x,y,frame:2,row:1,key:'village_details_v11',kind:y>1200?'fixture':'detail',scale:.76});
+  if(dryAutumn && !flags.mourning && !flags.festival && !flags.nightDebate && !flags.finalAssembly)
+    prop(2186,1396,2,1,'event_plaza_props_v13','fixture',48);
+  const clearings=['slot_education','slot_medical','slot_industry','slot_militia'] as const;
+  const wild=clearings.filter(id=>!isNodeVisibleOnMap(g,id));
+  for(const id of wild){
+    const i=clearings.indexOf(id);
+    const [cx,cy]=NODE_ANCHORS[id];
+    for(let j=0;j<10;j++){
+      const seed=i*1251+j*251;
+      for(let k=0;k<250;k++){
+        const x=cx+Math.round(noise(seed+k)*256)-128,y=cy-12-Math.round(noise(seed+k+777)*165);
+        const item=j<2?{key:seasonalTreeKey(newTrees[[8,2,7,6][i]],g.season),scale:.62}:
+          j<4?{key:'karst_rocks_v11',frame:j,row:0,scale:.68}:
+          {key:'plants_variants_v12',row:Number(g.season==='winter'),frame:j%4,scale:.68};
+        if(place({...item,x,y,clearing:id})) break;
+      }
     }
-  for (const [x, y, k] of [
-    [66, 470, 2],
-    [135, 563, 0],
-    [243, 565, 3],
-    [56, 695, 1],
-    [889, 559, 0],
-    [992, 497, 1],
-    [44, 1230, 0],
-    [565, 1558, 1],
-    [377, 1555, 1],
-    [235, 1530, 0],
-    [1250, 1515, 0],
-    [3160, 1510, 3],
-    [3420, 1530, 1],
-    [3510, 1435, 0],
-    [2700, 1580, 2],
-    [1180, 1565, 0],
-    [718, 1545, 1],
-  ]) {
-    if (!wet(x, y, 1, 20) && !wet(x, y, 3, 20)) tree(x, y, k);
   }
-  objects.push(
-    bridge,
-    basin,
-    { key: 'prop_loudspeaker_v5', x: 1532, y: 1140 },
-    { key: 'karst_gorge_left_v6', x: 286, y: 455 },
-    { key: 'karst_gorge_right_v6', x: 820, y: 498 },
-  );
-  const prop = (x: number, y: number, frame: number, row = 0, key = 'village_props_v6') =>
-    objects.push({ x, y, frame, row, key });
-  const roads = ROAD_EDGES.map((e) => ({ p: roadPoints(e), w: e.width / 2 }));
-  const bldBoxes = buildings(g).map((a) => {
-    const [w, h] = spriteSize(a.key);
-    return { l: a.x - w / 2, r: a.x + w / 2, t: a.y - h, b: a.y };
-  });
-  const speechZones: XY[] = [
-    [1773, 1208], [1708, 1229], [1739, 1247], [1775, 1273], [1806, 1268], [1833, 1238],
-    [1598, 1210], [1530, 1228], [1562, 1247], [1630, 1248], [1664, 1230],
-  ];
-  const safeSpot = (x: number, y: number, kind: 'tree' | 'detail' | 'rock') => {
-    const wPad = kind === 'tree' ? 20 : 16;
-    const rPad = kind === 'tree' ? 14 : 12;
-    if (wet(x, y, 1, wPad) || wet(x, y, 3, wPad)) return false;
-    for (const dx of [-16, 0, 16]) for (const dy of [-10, 0, 6])
-      if (fieldAt(x + dx, y + dy)) return false;
-    if (roads.some(({ p, w }) => nearPath(x, y, p, w + rPad))) return false;
-    if (DOOR_ANCHORS.some((d) => Math.hypot(x - d.x, y - d.y) < 46)) return false;
-    const bPad = kind === 'tree' ? 14 : 10;
-    if (bldBoxes.some((b) =>
-      (x >= b.l - bPad && x <= b.r + bPad && y >= b.b - 115 && y <= b.b + 10) ||
-      (kind !== 'tree' && x >= b.l && x <= b.r && y >= b.t + 10 && y <= b.b),
-    )) return false;
-    if (x >= 1495 && x <= 2105 && y >= 1085 && y <= 1395) return false;
-    if (pointInDryingMat(x, y, 22)) return false;
-    if (speechZones.some(([sx, sy]) => Math.hypot(x - sx, y - sy) < 42)) return false;
-    if (x >= RIVERBANK_FESTIVAL.left - 12 && x <= RIVERBANK_FESTIVAL.right + 12 &&
-        y >= RIVERBANK_FESTIVAL.top - 12 && y <= RIVERBANK_FESTIVAL.bottom + 12) return false;
-    if (x >= 1485 && x <= 1580 && y >= 980 && y <= 1165) return false;
-    return true;
-  };
-  const dryAutumn = g.season === 'autumn' && !['monsoon_rain', 'typhoon_gust'].includes(g.weatherState);
-  // All 8 village_details_v11 living props (haystacks replace tiny village_props_v6 (0,0),
-  // firewood shelters & water vats replace tiny village_props_v6 (1,0), plus well/carts/racks/tables/gardens/winnowers).
-  const detailPlacements: [number, number, number, number, boolean?][] = [
-    [620, 815, 0, 0, true], [1070, 1562, 0, 0, true], [2895, 1585, 0, 0, true], // (0,0) tall conical haystacks (autumn dry)
-    [965, 1560, 2, 0],                                                         // (2,0) flatbed cart (in addition to 2640,1512)
-    [1490, 865, 3, 0], [2275, 1165, 3, 0], [1305, 1560, 3, 0],                 // (3,0) chilli/corn/laundry bamboo drying racks
-    [2155, 1142, 0, 1],                                                        // (0,1) shade stone tea table & stools (in addition to 1535,1350)
-    [1190, 862, 1, 1], [2685, 842, 1, 1], [2755, 1615, 1, 1],                  // (1,1) bamboo-fenced vegetable gardens & melon trellises
-    [1455, 1170, 2, 1], [2030, 975, 2, 1],                                     // (2,1) wooden winnowing fans & threshing tubs
-    [2330, 865, 3, 1], [610, 1280, 3, 1], [1615, 1412, 3, 1],                  // (3,1) firewood shelters & water vats
-  ];
-  for (const [x, y, col, row, autumnOnly] of detailPlacements) {
-    if (autumnOnly && !dryAutumn) continue;
-    if (!safeSpot(x, y, 'detail')) continue;
-    if (art.village_details_v11) prop(x, y, col, row, 'village_details_v11');
-    else if (row === 0 && col === 0) prop(x, y, 0, 0, 'village_props_v6');
-    else if (row === 1 && col === 3) prop(x, y, 1, 0, 'village_props_v6');
-    else prop(x, y, col, row, 'village_details_v11');
-  }
-  // Curated lush village-core, courtyard, canal & riverside V11 trees (all 5 V11 species).
-  const curatedTrees: [number, number, string, number][] = [
-    [1035, 595, 'tree_willow_v11', 0], [1715, 598, 'tree_willow_v11', 0], [2060, 575, 'tree_willow_v11', 0],
-    [1350, 1558, 'tree_willow_v11', 0], [2040, 1678, 'tree_willow_v11', 0], [2845, 1650, 'tree_willow_v11', 0],
-    [935, 935, 'tree_pomelo_v11', 1], [1510, 965, 'tree_pomelo_v11', 1], [2090, 945, 'tree_pomelo_v11', 1],
-    [2830, 815, 'tree_pomelo_v11', 1], [2965, 870, 'tree_pomelo_v11', 1],
-    [595, 1020, 'tree_banana_v11', 0], [1245, 920, 'tree_banana_v11', 0], [1575, 1495, 'tree_banana_v11', 0],
-    [2685, 1015, 'tree_banana_v11', 0], [2665, 1642, 'tree_banana_v11', 0],
-    [1065, 935, 'tree_osmanthus_v11', 2], [2240, 865, 'tree_osmanthus_v11', 2],
-    [2570, 615, 'tree_osmanthus_v11', 2], [2955, 1620, 'tree_osmanthus_v11', 2],
-    [1205, 595, 'tree_pine_v11', 3], [2330, 560, 'tree_pine_v11', 3], [2640, 595, 'tree_pine_v11', 3],
-  ];
-  const fallbackTrees = ['tree_bamboo_v5', 'tree_tung_v5', 'tree_banyan_v5', 'tree_camphor_v6'];
-  for (const [x, y, species, fb] of curatedTrees) {
-    if (!safeSpot(x, y, 'tree')) continue;
-    const a = { key: art[species] ? species : fallbackTrees[fb], x, y };
-    trees.push(a);
-    objects.push(a);
-  }
-  const flags=eraFlags(g);
-  const era=(x:number,y:number,col:number,row=0)=>{
-    if (art.plaza_landmarks_v11 && (row===0 || row===1 && col<3)) {
-      const idx=(row===0 ? [1,2,3,0] : [5,6,4])[col];
-      if (idx===5 && x<1650) x=1620; // clear the loudspeaker and its crossbar
-      if (idx===5 && x>1950) x=2046;
-      return prop(x,y,idx%4,Math.floor(idx/4),'plaza_landmarks_v11');
+  for(const [x,y,k,scale] of [[1356,1172,1,.72],[1344,1228,2,.72],[1340,1492,1,.72],
+    [1264,1634,0,.75],[1340,1636,8,.76],[1640,1646,2,.72],[1982,1554,1,.73],
+    [2100,1007,0,.74],[2392,1244,2,.75],[1316,1572,1,.72]])
+    place({x,y,key:seasonalTreeKey(newTrees[k],g.season),scale},16);
+  // Deterministic scatter with a fixed quota per habitat. Keep mature trees on open slopes.
+  function grove(seed:number,count:number,species:number[],point:(u:number,v:number)=>XY,scale:number){
+    for(let i=0,n=0;i<6500 && n<count;i++){
+      const [px,py]=point(noise(i+seed),noise(i+seed+9791)),x=Math.round(px),y=Math.round(py);
+      if(villageShade(x,y) || (caneGrove(x,y)&&scale<.8)) continue;
+      if(wild.some(id=>Math.abs(NODE_ANCHORS[id][0]-x)<=150 && Math.abs(NODE_ANCHORS[id][1]-y-90)<110)) continue;
+      const k=species[n%species.length],key=k===9?'tree_bamboo_dense_v12':seasonalTreeKey(newTrees[k],g.season);
+      if(place({key,x,y,scale:scale*(.88+.12*noise(i+513))})) n++;
     }
-    if (art.village_details_v11 && row===2 && col!==1)
-      return prop(x,y,col===3 ? 2 : col===2 ? 1 : 0,col===0 ? 1 : 0,'village_details_v11');
-    return prop(x,y,col,row,'era_political_festival_v7');
-  };
-  const board=(x:number,y:number,col:number,row=0)=>{
-    const wide=!!art.era_noticeboards_v11;
-    if (wide && (x===2010 || x===2090)) {
-      // A 128px festival arch and its lanterns need the whole eastern corner.
-      if (flags.festival==='spring_festival' || flags.festival==='mid_autumn_harvest') {
-        x=2110; y=1310;
-      } else x=2052;
+  }
+  grove(343,18,[4,4,9,1],(u,v)=>[80+4040*u,north(80+4040*u)-23-82*v],.78);
+  grove(2234,11,[5,3,9,7],(u,v)=>[3470+700*u,1015+300*v],.87);
+  grove(411,14,[7,3,9,5],(u,v)=>[3470+700*u,1316+334*v],.92);
+  grove(812,12,[2,0,8,1,7,6],(u,v)=>[1000+2100*u,600+390*v],.68);
+  grove(5782,16,[7,3,8,5,9],(u,v)=>[48+949*u,460+1388*v],.69);
+  grove(8993,10,[4,9,1],(u,v)=>[80+4040*u,south(80+4040*u)+44+16*v],.74);
+  grove(1741,7,[4,9,1,0,8],(u,v)=>[1480+515*u,2080+475*v],.68);
+  grove(11946,10,[6,7,3,5,8],(u,v)=>[110+3980*u,240+205*v],.9);
+  for(const [i,[x,y]] of [[90,650],[1055,405],[1510,405],[2550,535],[3100,380],[3490,1720],[1560,2180],[1830,2400]].entries())
+    prop(x,y,i%4,0,'karst_rocks_v11','rock',96);
+  if(g.season!=='winter') for(const a of trees.filter(t=>isBamboo(t.key))){
+    for(const r of [105,112,98]){
+      let done=false;
+      for(let i=0;i<16;i++){
+        const x=a.x+Math.round(Math.cos(i*Math.PI/8)*r),y=a.y+Math.round(Math.sin(i*Math.PI/8)*r);
+        if(trees.some(t=>Math.hypot(t.x-x,t.y-y)<45)) continue;
+        if(prop(x,y,2,0,'foliage_seasonal_v11')){ done=true; break; }
+      }
+      if(done) break;
     }
-    prop(x,y,col,row,wide?'era_noticeboards_v11':'era_noticeboards_v8');
+  }
+  const era=(x:number,y:number,col:number,row=0,range=42)=>{
+    if(row===0 || row===1 && col<3){
+      const idx=(row===0?[1,2,3,0]:[5,6,4])[col];
+      return prop(x,y,idx%4,Math.floor(idx/4),'plaza_landmarks_v11','festival',range);
+    }
+    return prop(x,y,col,row,'era_political_festival_v7','festival',range);
   };
-  if(g.year<=1965) board(flags.festival==='spring_festival'?2090:2010,1130,g.year<1958?0:g.year<1962?1:2);
-  if(g.year>=1966 && g.year<=1978 && !flags.festival) era(2052,1130,1);
-  if(g.year>=1962 && g.nodes.water_reservoir.level>=3) board(664,667,3);
-  if(g.year>=1971 && g.nodes.slot_industry.level>0 && !g.nodes.slot_industry.underConstruction)
-    board(956,1504,0,1);
-  if(g.year>=1979) board(2010,1130,1,1);
-  if(g.year>=1983){
-    board(1578,1994,2,1);
-    board(1814,2026,3,1);
-  }
-  if (art.plaza_landmarks_v11 && !flags.festival && !flags.posters && g.nodes.water_reservoir.level<3) prop(1600,1110,3,1,'plaza_landmarks_v11');
-  if (art.karst_rocks_v11) {
-    for (const [i,[x,y]] of [[88,590],[976,425],[1444,1360],[2580,531],[3140,409],[3010,1330],[2190,1270],[530,1560]].entries())
-      if (!wet(x,y,g.nodes.water_canal.level,38) && !fieldAt(x,y)) prop(x,y,i%4,i>>2,'karst_rocks_v11');
-    // Extra karst outcrops + stone cattle watering trough (1,1) beside cattle shed/pasture.
-    for (const [x, y, col, row] of [
-      [2600, 1640, 1, 1], [1135, 605, 0, 0], [1835, 600, 2, 0], [2220, 555, 3, 0],
-      [2505, 585, 0, 1], [595, 1430, 2, 1], [1965, 1670, 3, 1], [845, 625, 3, 0], [3025, 1595, 0, 0],
-    ])
-      if (safeSpot(x, y, 'rock')) prop(x, y, col, row, 'karst_rocks_v11');
-  }
-  // The pole is 20 pixels left of the cell centre. Keep its cloth clear of
-  // the granary wing and the eastern board, including during half mast.
-  era(art.plaza_landmarks_v11 ? 1942 : 1910,1120,3);
-  era(1535,1350,0,2);
-  era(1080,1210,2,2);
-  era(2640,1512,3,2);
-  if(flags.posters){
-    era(1625,1118,0);
-    if(isNodeVisibleOnMap(g,'slot_education')) era(914,1176,0);
-    if(flags.festival) era(2072,1320,1);
-  }
-  if(flags.assembly) era(art.plaza_landmarks_v11 ? 1840 : 1910,1136,2);
-  const v9prop = (x:number, y:number, col:number, row:number) => prop(x,y,col,row,'festival_night_props_v9');
+  const v9prop=(x:number,y:number,col:number,row:number,range=42)=>prop(x,y,col,row,'festival_night_props_v9','festival',range);
+  const v12fest=(x:number,y:number,col:number,row:number,range=48)=>prop(x,y,col,row,'event_plaza_props_v13','festival',range);
   const festival = g.activeFestival;
   if (flags.festival === 'august_first' && (festival?.venue ?? 'riverbank') === 'riverbank') {
-    era(2136,1568,3,0); era(2268,1572,3,0);
-    v9prop(2065,1572,0,0); v9prop(2208,1574,0,0);
-    v9prop(1982,1586,1,0);
-    v9prop(1960,1634,2,1); v9prop(2276,1634,2,1);
+    prop(2126,1733,3,0,'era_political_festival_v7','festival',36);
+    prop(2218,1736,3,0,'era_political_festival_v7','festival',36);
+    for(const [x,y,frame,row] of [[2061,1736,0,0],[2211,1805,0,0],[2058,1811,1,0],[2171,1715,2,1],[2242,1805,2,1]])
+      place({key:'festival_night_props_v9',kind:'festival',x,y,frame,row,scale:.8});
+    v12fest(2133,1823,1,0,0);
   } else if (flags.festival === 'spring_festival') {
     if (festival?.famineQuiet) {
-      era(1612,1142,0,1); era(1988,1142,0,1);
-      v9prop(1715,1246,2,0); v9prop(1900,1248,2,0);
-      v9prop(1805,1168,3,0);
+      prop(1495,1388,2,1,'plaza_landmarks_v11','festival',24);
+      prop(2105,1388,2,1,'plaza_landmarks_v11','festival',24);
+      v9prop(1722,1226,2,0,36); v9prop(1850,1218,2,0,36);
+      v9prop(1800,1185,3,0,36);
     } else {
-      era(1580,1140,0,1); era(2020,1140,0,1);
-      era(1800,1142,1,1); era(1660,1318,3,1);
-      v9prop(1555,1336,2,1); v9prop(2045,1336,2,1);
-      if (festival?.eventId === 'v7_fest_1964_spring_song') v9prop(1920,1265,2,0);
+      prop(1495,1388,2,1,'plaza_landmarks_v11','festival',24);
+      prop(2105,1388,2,1,'plaza_landmarks_v11','festival',24);
+      prop(1800,1102,1,1,'plaza_landmarks_v11','festival',24);
+      era(1660,1365,3,1,36);
+      v9prop(1585,1365,2,1,36); v9prop(2015,1365,2,1,36);
+      if (festival?.eventId === 'v7_fest_1964_spring_song') v9prop(1962,1365,2,0,36);
     }
-    if (flags.famineQuiet || flags.herderRelieved) v9prop(2376,1612,3,0);
+    v12fest(1870,1374,0,0,36);
+    if (flags.famineQuiet || flags.herderRelieved) v9prop(2225,1796,3,0,36);
   } else if (flags.festival === 'mid_autumn_harvest') {
-    era(1600,1142,0,1); era(2000,1142,0,1);
-    v9prop(1720,1242,1,1); v9prop(1885,1245,1,1);
-    v9prop(1616,1246,3,1); v9prop(1988,1248,3,1);
+    prop(1495,1388,2,1,'plaza_landmarks_v11','festival',24);
+    prop(2105,1388,2,1,'plaza_landmarks_v11','festival',24);
+    v9prop(1736,1226,1,1,36); v9prop(1848,1220,1,1,36);
+    // The reform-era noticeboard fills the east corner. Pair the benches south of the lane.
+    v9prop(1600,1360,3,1,36);
+    if(g.year>=1979) v9prop(2000,1360,3,1,36);
+    else v9prop(1975,1230,3,1,36);
+    v12fest(1850,1360,2,0,36);
   } else if (flags.festival === 'national_day_cinema') {
-    era(1800,1146,2,1);
-    v9prop(1784,1296,0,1);
-    v9prop(1596,1222,3,1); v9prop(2008,1222,3,1);
-    v9prop(1565,1332,2,1); v9prop(2035,1332,2,1);
+    prop(1800,1102,0,1,'plaza_landmarks_v11','festival',24);
+    prop(1784,1358,0,1,'festival_night_props_v9','festival',24);
+    v9prop(1505,1365,3,1,36); v9prop(2095,1365,3,1,36);
+    v9prop(1560,1365,2,1,36); v9prop(2050,1365,2,1,36);
   }
-  for(const x of [201,350,780,834,1130,1444,2030,2640,2860,2894,3300]) era(x,Math.floor(north(x))-8,1,2);
-  for(const y of [802,979,1220,1404,1450]) era(Math.round(stream(y))+44,y,1,2);
-  for(const x of [2010,2100,2190,2256,2340,2430]) era(x,Math.round(south(x))+19,1,2);
+  for(const x of [201,350,780,834,1130,1444,2640,2860,2894,3300])
+    prop(x,Math.floor(north(x))-30,1,2,'era_political_festival_v7');
+  for(const y of [802,979,1220,1404,1450]) prop(Math.round(stream(y))+68,y,1,2,'era_political_festival_v7');
   for (const [x, y] of [
     [380, 525],
     [392, 539],
@@ -345,61 +638,28 @@ export function scenery(g: GameState) {
       1,1,'foliage_pack_v6',
     );
   }
-  const homes=objects.filter(a=>a.key.startsWith('house_')).map(a=>{
-    const [w,h]=spriteSize(a.key);
-    return {l:a.x-w/2-12,r:a.x+w/2+12,t:a.y-h,b:a.y+20};
-  });
-  let count = 0;
-  for (let i = 0; i < 6000 && count < 318; i++) {
-    const x = Math.round(30 + noise(i + 444) * 3540);
-    const y = Math.round(
-      i < 82
-        ? i % 2
-          ? north(x) - 24
-          : south(x) + 23
-        : i < 124
-          ? channel(x, 1) + 44
-          : 420 + noise(i + 983) * 1710,
-    );
-    if (
-      (x > 2020 && x < 2580 && y > 1380) ||
-      fieldAt(x, y) ||
-      wet(x, y, 1, 16) ||
-      wet(x, y, 3, 16) ||
-      roads.some(({ p, w }) => nearPath(x, y, p, w + 9)) ||
-      plazaClearance(x,y) ||
-      homes.some(b=>x>b.l && x<b.r && y>b.t && y<b.b) ||
-      objects.some((a) => a.frame !== undefined && Math.hypot(a.x - x, a.y - y) < 32)
-    )
-      continue;
-    const bank = i < 82 || (i < 124 && x > 580 && x < 2560) || x < 140;
-    const shrub=count%3===0 || count%5===0;
-    const winter=g.season==='winter';
-    const seasonal=art.foliage_seasonal_v11 && (winter || count%3===1);
-    if (!winter || noise(x+y*3)<.54) {
-      if (seasonal) {
-        const picks=g.season==='spring'?[0,1,2,1]:g.season==='summer'?[0,2,0,1]:[3,0,3,2];
-        prop(x,y,winter ? count%4 : picks[count%4],Number(winter),'foliage_seasonal_v11');
-      } else prop(x,y,bank ? 0 : shrub ? 2 : count%4,bank || shrub ? 1 : 0,'foliage_pack_v6');
-    }
-    count++;
-  }
-  if (g.nodes.water_canal.level >= 3)
-    for (let i = 0; i < 2; i++) {
-      const x = 1326 + i * 152;
-      objects.push({
-        key: 'aqueduct_arch_v5',
-        x,
-        y: Math.round(channel(x, 3) + 105),
-        flip: true,
-        id: 'water_canal',
-      });
-    }
-  if (g.nodes.water_reservoir.level >= 3) {
-    for (let i = 0; i < poleCoords.length; i++) {
-      const [px, py] = poleCoords[i];
-      objects.push({ key: 'pole', x: px, y: py, poleIdx: i });
-    }
+  const winter=g.season==='winter';
+  let count=0;
+  for(let i=0;i<18000 && count<(winter?138:192);i++){
+    const x=Math.round(34+noise(i+444)*(WORLD_W-68));
+    const y=Math.round(i<100?north(x)-42:330+noise(i+983)*(WORLD_H-370));
+    const riverbank = i < 100;
+    const v12plant = count % 3 === 2 || (riverbank && count % 2 === 0);
+    const seasonal=winter || count%3===1;
+    const picks=g.season==='spring'?[0,1,0,1]:g.season==='summer'?[0,1,0,0]:[3,0,3,1];
+    if(winter && noise(i+750)<.28) continue;
+    const ok = v12plant
+      ? prop(
+          x,
+          y,
+          riverbank ? 0 : winter ? 2 + (count % 2) : count % 4,
+          riverbank || winter ? 1 : Number(count % 8 === 6),
+          'plants_variants_v12',
+        )
+      : seasonal
+        ? prop(x,y,winter?count%4:picks[count%4],Number(winter),'foliage_seasonal_v11')
+        : prop(x,y,count%4,Number(riverbank||count%3===0),'foliage_pack_v6');
+    if (ok) count++;
   }
   return { objects, trees };
 }
@@ -437,6 +697,14 @@ function landscape(g: GameState) {
   assertCrossing(art);
   const base = ground(g),
     { objects, trees } = scenery(g);
+  const soil=base.getContext('2d')!;
+  for(const {x,y} of trees) if(x>3200 && y>950 && y<1800){
+    for(const [dy,color] of [[6,'#514123'],[3,'#b69354'],[0,'#72803b']] as const){
+      const arc:XY[]=[];
+      for(let dx=-23;dx<=23;dx++) arc.push([x+dx,Math.round(y+dy+7-dx*dx/66)]);
+      line(soil,arc,color,3);
+    }
+  }
   if (g.season==='winter') {
     const ctx=base.getContext('2d')!;
     ctx.save();
@@ -485,10 +753,13 @@ const propSheets:Record<string,[number,number,number,Support]> = {
   era_noticeboards_v11:[4,2,120,'upright'], plaza_landmarks_v11:[4,2,152,'upright'],
   village_details_v11:[4,2,118,'base'], karst_rocks_v11:[4,2,86,'base'],
   foliage_seasonal_v11:[4,2,56,'low'], foliage_pack_v6:[4,2,53,'low'],
-  village_props_v6:[4,2,53,'base'], drying_mats_v8:[4,2,60,'base'],
+  village_props_v6:[4,2,53,'base'], drying_mats_large_v13:[4,2,76,'base'],
+  drying_racks_split_v12:[2,1,118,'upright'],
+  event_plaza_props_v13:[4,2,118,'base'],
+  plants_variants_v12:[4,2,56,'low'],
 };
 function propFrame(a:Vertical,t:number) {
-  if (a.key==='pole') return Number(a.poleIdx===poleCoords.length-1);
+  if (a.key==='pole') return Number(isLamp(a.poleIdx));
   const f=a.frame??0;
   if (a.key==='foliage_pack_v6' && !a.row) return (f+wind(a.x,a.y,t))%4;
   if (a.key==='village_props_v6' && a.row) return f+Number(wind(a.x,a.y,t)>1);
@@ -497,7 +768,7 @@ function propFrame(a:Vertical,t:number) {
 const deckEdge = ROAD_EDGES.find(e => e.from === 'NE' && e.to === 'SW')!;
 const deckPath = roadPoints(deckEdge);
 export function onBridgeDeck(x: number, y: number) {
-  return Math.abs(x - bridge.x) <= 145 && y >= bridge.y - 170 && y <= bridge.y &&
+  return Math.abs(x - bridge.x) <= 192 && y >= bridge.y - 210 && y <= bridge.y &&
     nearPath(x, y, deckPath, deckEdge.width / 2);
 }
 
@@ -558,16 +829,17 @@ function bakeShadow(img: HTMLImageElement, sprite: Frame, support:Support): Shad
   const arch=support==='arch';
   // Only an actual support may reach the contact band, even on padded sheets.
   const footLine = Math.min(bottom, foot - 1);
-  const band = upright ? 14 : w >= 96 ? 18 : w <= 48 ? 3 : 5;
+  // The trailer's NE drive wheel sits about 30px above the rear axle.
+  const band = upright ? 14 : actor && w===176 ? 34 : w >= 96 ? 18 : w <= 48 ? 3 : 5;
   const reach = low ? 3 : actor ? 3 : upright && w <= 72 ? 4 : 6;
   const midX = Math.floor(w / 2);
   const leftFoot = upright ? Math.max(...bottomY.subarray(0, midX)) : bottom;
   const rightFoot = upright ? Math.max(...bottomY.subarray(midX)) : bottom;
-  // Detect low multi-object ground props (e.g. drying_mats_v8 rolled mat + rear tarp heap)
+  // Detect low multi-object ground props (e.g. drying_mats_large_v13 rolled mat + rear tarp heap)
   // so each resting heap gets its own contact AO and projects cleanly down-right.
   const colRuns: [number, number][][] = [];
   let multiRunCols = 0;
-  if (!actor && !upright && !low && !arch && h <= 72) {
+  if (!actor && !upright && !low && !arch && h <= 84) {
     for (let px = 0; px < w; px++) {
       const runs: [number, number][] = [];
       let start = -1;
@@ -696,7 +968,8 @@ function bakeShadow(img: HTMLImageElement, sprite: Frame, support:Support): Shad
     out.globalCompositeOperation = 'copy';
     out.drawImage(source, 0, 0);
   }
-  soften(contact, true); if (!low) soften(cast, false);
+  soften(contact, true);
+  if (!low && !(actor && (w===128 || w===176))) soften(cast, false);
   return { contact, cast };
 }
 
@@ -720,13 +993,13 @@ function groundShadow(c:C,a:Vertical,lights:Lighting,t:number) {
   if (!img) return;
   const config=propSheets[key];
   const upright=key.startsWith('tree_') || key==='prop_loudspeaker_v5';
-  if (!config && !upright && !a.id && !key.startsWith('house_') && a!==basin && key!=='cattle_shed_v7' && a!==bridge) return;
+  if (!config && !upright && !a.id && !key.startsWith('house_') && a!==basin && key!=='cattle_shed_v7' && key!=='pigsty_pen_v12' && a!==bridge) return;
   const [cols,rows,foot,kind]=config ?? [1,1,img.height,upright?'upright':'base'];
   const frame=propFrame(a,t), row=a.row??0;
-  const support=key==='aqueduct_arch_v5' ? 'arch' : key==='village_props_v6' && row ? 'low' :
-    key==='village_details_v11' && (row===0 && frame===3 || row===1 && frame===1) ? 'upright' : kind;
+  const support=key==='aqueduct_arch_v5' || key==='bridge_wide_v13' ? 'arch' : key==='village_props_v6' && row ? 'low' :
+    key==='village_details_v11' && row===1 && frame===1 ? 'upright' : kind;
   const {contact,cast}=cachedShadow(img,{cols,rows,foot,frame,row,flip:a.flip},support);
-  const scale=key==='drying_mats_v8' ? .5 : 1;
+  const scale=key==='drying_mats_large_v13' ? .75 : a.scale??1;
   c.save();
   c.translate(a.x,a.y);
   c.scale(scale,scale);
@@ -772,14 +1045,38 @@ function fallbackProp(c:C, x:number, y:number, col:number, row:number) {
 
 // Measured on the 512×320 production atlas. Column 48 is the transparent
 // gap between the mast and the fabric, including its dark outline.
-function drawLandmark(c:C,a:Vertical,t:number,lights:Lighting) {
+function drawLandmark(c:C,a:Vertical,t:number,lights:Lighting,g:GameState) {
   const img=art[a.key];
   if (!img) return;
   const {x,y,frame,row}=a, left=x-64, top=y-152;
-  if (!row && frame===0 && lights.flagDrop>0) {
+  const gust = g.weatherState === 'typhoon_gust' ? 1.6 : g.weatherState === 'cold_dew_wind' ? 1.35 : 1.0;
+  if (!row && frame===0) {
+    // Grand plaza flagpole: mast fixed, cloth past col 48 flutters in crisp pixel columns.
     c.drawImage(img,0,0,48,160,left,top,48,160);
     c.drawImage(img,48,60,80,100,left+48,top+60,80,100);
-    c.drawImage(img,48,0,80,60,left+48,top+Math.round(46*lights.flagDrop),80,60);
+    const dropY = lights.flagDrop > 0 ? Math.round(46 * lights.flagDrop) : 0;
+    const speed = lights.flagDrop > 0 ? 2.1 : 4.6 * gust;
+    const amp = lights.flagDrop > 0 ? 0.7 : 1.6 * gust;
+    for (let col = 0; col < 80; col += 4) {
+      const stripW = Math.min(4, 80 - col);
+      const weight = Math.min(1, col / 44);
+      const dy = Math.round(Math.sin(t * speed - col * 0.14) * amp * weight);
+      c.drawImage(img, 48 + col, 0, stripW, 60, left + 48 + col, top + dropY + dy, stripW, 60);
+    }
+  } else if (row===1 && frame===2) {
+    // Pennant rack: left/right bamboo poles & stone bases fixed; triangular bunting waves cleanly between poles.
+    const sx = 256, sy = 160;
+    c.drawImage(img, sx, sy, 18, 160, left, top, 18, 160);
+    c.drawImage(img, sx + 110, sy, 18, 160, left + 110, top, 18, 160);
+    c.drawImage(img, sx + 18, sy + 76, 92, 84, left + 18, top + 76, 92, 84);
+    const speed = 4.4 * gust;
+    const amp = 1.8 * gust;
+    for (let col = 0; col < 92; col += 4) {
+      const stripW = Math.min(4, 92 - col);
+      const pin = Math.sin((Math.PI * (col + stripW * 0.5)) / 92);
+      const dy = Math.round(Math.sin(t * speed + x * 0.05 + col * 0.14) * pin * amp);
+      c.drawImage(img, sx + 18 + col, sy, stripW, 76, left + 18 + col, top + dy, stripW, 76);
+    }
   } else cell(c,a.key,x,y,4,2,frame,row,a.flip,152);
   if (!lights.gain || row!==1) return;
   if (frame===3) {
@@ -843,22 +1140,47 @@ function drawObject(c: C, a: Vertical, t: number, g: GameState, lights: Lighting
     return;
   }
   if (a.frame !== undefined) {
+    if (key === 'bamboo_raft_boatman_v12') {
+      wake(c, x - 24, y - 8, t);
+      cell(c, key, x, y, 4, 1, a.frame, 0, false, 96);
+      return;
+    }
     const frame=propFrame(a,t);
-    if (key==='plaza_landmarks_v11') return drawLandmark(c,a,t,lights);
-    if (key.endsWith('_v11') && propSheets[key]) {
+    if (key==='plaza_landmarks_v11') {
+      c.save(); c.translate(x,y); c.scale(a.scale??1,a.scale??1); c.translate(-x,-y);
+      drawLandmark(c,a,t,lights,g); c.restore(); return;
+    }
+    if (/_v1[123]$/.test(key) && propSheets[key]) {
       const [cols,rows,foot]=propSheets[key];
-      cell(c,key,x,y,cols,rows,frame,a.row,a.flip,foot);
+      c.save(); c.translate(x,y); c.scale(a.scale??1,a.scale??1);
+      cell(c,key,0,0,cols,rows,frame,a.row,a.flip,foot);
+      if(a.chalk){
+        c.transform(1,.18,0,1,0,-47);
+        c.font='bold 11px SimSun, serif'; c.fillStyle='#f4edd0'; c.textAlign='center';
+        c.fillText(a.chalk,0,3,46);
+        c.fillRect(-20,6,40,1);
+      }
+      c.restore();
+      if(lit && key==='event_plaza_props_v13' && frame===3 && !a.row){
+        for(const dx of [-44,44]){
+          const pulse=.91+.06*Math.sin(t*9+dx)+.03*Math.sin(t*19-dx);
+          emitters.push({x:x+dx,y:y-57,radius:145,color:'#ff842e',coreAlpha:.95*pulse,haloAlpha:.24*pulse,kind:'fire'});
+        }
+      }
       return;
     }
     if (key === 'festival_night_props_v9') {
-      if (art[key]) cell(c,key,x,y,4,2,a.frame,a.row,false,60);
-      else fallbackProp(c,x,y,a.frame,a.row??0);
+      const scale=a.scale??1;
+      c.save(); c.translate(x,y); c.scale(scale,scale);
+      if (art[key]) cell(c,key,0,0,4,2,a.frame,a.row,false,60);
+      else fallbackProp(c,0,0,a.frame,a.row??0);
+      c.restore();
       if (lit) {
         if (!a.row && a.frame===0) {
-          emitters.push({x,y:y-20,radius:170,color:'#fff0bf',coreAlpha:.94,haloAlpha:.16,kind:'gas'});
+          emitters.push({x,y:y-20*scale,radius:170,color:'#fff0bf',coreAlpha:.94,haloAlpha:.16,kind:'gas'});
         } else if (a.frame===2 || (!a.row && a.frame===3)) {
           const pulse = .91 + .06*Math.sin(t*9+x) + .03*Math.sin(t*19+y);
-          emitters.push({x,y:y-(a.row?49:a.frame===2?25:10),radius:a.row?98:a.frame===2?146:112,
+          emitters.push({x,y:y-scale*(a.row?49:a.frame===2?25:10),radius:a.row?98:a.frame===2?146:112,
             color:'#ff712c',coreAlpha:.94*pulse,haloAlpha:.21*pulse,kind:'fire'});
         } else if (a.row===1 && a.frame===0) {
           lights.lens=[x+16,y-39];
@@ -872,12 +1194,21 @@ function drawObject(c: C, a: Vertical, t: number, g: GameState, lights: Lighting
         emitters.push({x:x+Math.sin(t*1.6+x)*2,y:y-38,radius:112,color:'#ff6933',
           coreAlpha:.82,haloAlpha:.17+.02*Math.sin(t*3+x),kind:'lantern'});
       }
-      if (a.frame===3 && a.row===0 && lights.flagDrop>0 && art[key]){
+      if (a.frame===3 && a.row===0 && art[key]){
         const img=art[key];
-        // Keep the finial, shaft and base fixed. Move only the cloth to the midpoint.
+        const gust = g.weatherState === 'typhoon_gust' ? 1.6 : g.weatherState === 'cold_dew_wind' ? 1.35 : 1.0;
+        const dropY = lights.flagDrop > 0 ? Math.round(20 * lights.flagDrop) : 0;
+        const speed = lights.flagDrop > 0 ? 2.1 : 5.0 * gust;
+        const amp = lights.flagDrop > 0 ? 0.6 : 1.5 * gust;
+        // Keep the finial, shaft and base fixed; flutter the cloth past col 216 in crisp pixel columns.
         c.drawImage(img,192,0,24,64,x-32,y-60,24,64);
         c.drawImage(img,216,27,40,37,x-8,y-33,40,37);
-        c.drawImage(img,216,0,40,27,x-8,y-60+Math.round(20*lights.flagDrop),40,27);
+        for (let col = 0; col < 40; col += 4) {
+          const stripW = Math.min(4, 40 - col);
+          const weight = Math.min(1, col / 24);
+          const dy = Math.round(Math.sin(t * speed + x * 0.08 - col * 0.18) * amp * weight);
+          c.drawImage(img, 216 + col, 0, stripW, 27, x - 8 + col, y - 60 + dropY + dy, stripW, 27);
+        }
       } else cell(c,key,x,y,4,3,a.frame,a.row,false,60);
       if (lit && a.row===1 && a.frame===2) {
         lights.screen={x,y:y-28,w:48,h:32};
@@ -903,27 +1234,17 @@ function drawObject(c: C, a: Vertical, t: number, g: GameState, lights: Lighting
   }
   if (key === 'pole') {
     const idx=a.poleIdx??0;
-    if (lit && idx===poleCoords.length-1 && g.nodes.water_reservoir.level>=3) {
+    if (lit && isLamp(idx) && g.nodes.water_reservoir.level>=3) {
       // Second 64×160 cell: bulb (42,63), centre 32 and foot 152.
       emitters.push({x:x+10,y:y-89,radius:155,color:'#fff0bf',coreAlpha:.93,haloAlpha:.22,kind:'lamp'});
     }
-    if(idx>0){
-      const [px,py]=poleCoords[idx-1];
-      const steps=2*Math.max(Math.abs(x-px),Math.abs(y-py))+100;
-      c.fillStyle='#39333b';
-      for(const dx of [-14,14]) for(let i=0;i<=steps;i++){
-        const u=i/steps, sag=16*(Math.cosh(1)-Math.cosh(2*u-1));
-        const lamp=art.power_pole_v8 && idx===poleCoords.length-1;
-        const ex=lamp?-10:dx, ey=lamp?(dx<0?-143:-123):-137;
-        c.fillRect(Math.round(px+dx+(x+ex-px-dx)*u),Math.round(py-137+(y+ey-py+137)*u+sag),1,1);
-      }
-    }
-    if(art.power_pole_v8) cell(c,'power_pole_v8',x,y,2,1,Number(idx===poleCoords.length-1),0,false,152);
+    // Conductors are drawn in one pass after depth sorting, even if both supports are offscreen.
+    if(art.power_pole_v8) cell(c,'power_pole_v8',x,y,2,1,Number(isLamp(idx)),0,false,152);
     else {
       c.fillStyle='#48372c'; c.fillRect(x-3,y-144,7,145); c.fillRect(x-21,y-134,43,5);
       c.fillStyle='#a68055'; c.fillRect(x-2,y-143,3,142); c.fillRect(x-20,y-134,40,2);
       c.fillStyle='#655440'; c.fillRect(x-5,y-12,11,12);
-      if (idx===poleCoords.length-1) {
+      if (isLamp(idx)) {
         c.fillStyle='#48372c'; c.fillRect(x,y-104,12,3); c.fillRect(x+9,y-102,3,11);
         c.fillRect(x+4,y-94,13,4);
       }
@@ -936,9 +1257,33 @@ function drawObject(c: C, a: Vertical, t: number, g: GameState, lights: Lighting
   }
   const img = art[key];
 
-  if (key === 'prop_sampan_v5') wake(c, x, y - 7, t);
   if (a.mist) c.globalAlpha = 1 - a.mist;
-  cell(c, key, x, y, 1, 1, 0, 0, a.flip);
+  if (key.startsWith('tree_') && img) {
+    const w = img.width, h = img.height;
+    const left = Math.round(x - w / 2), top = Math.round(y - h);
+    const trunkY = Math.round(h * 0.65);
+    const shifts = treeSwayShifts(x, y, t, g.weatherState);
+    c.save();
+    if (a.flip) {
+      c.translate(left * 2 + w, 0);
+      c.scale(-1, 1);
+    }
+    if(a.scale){c.translate(x,y); c.scale(a.scale,a.scale); c.translate(-x,-y);}
+    // Bottom 35% trunk anchored solid (0px shift).
+    c.drawImage(img, 0, trunkY, w, h - trunkY, left, top + trunkY, w, h - trunkY);
+    // Upper 65% canopy sways in 4 crisp integer-pixel horizontal bands.
+    for (let b = 0; b < 4; b++) {
+      const sy = Math.round((b * trunkY) / 4);
+      const sy2 = Math.round(((b + 1) * trunkY) / 4);
+      const sh = sy2 - sy;
+      if (sh <= 0) continue;
+      const dx = shifts[b] * (a.flip ? -1 : 1);
+      c.drawImage(img, 0, sy, w, sh, left + dx, top + sy, w, sh);
+    }
+    c.restore();
+  } else {
+    cell(c, key, x, y, 1, 1, 0, 0, a.flip);
+  }
   c.globalAlpha = 1;
   if (key === 'aqueduct_arch_v5') aqueductWater(c,x,y,t,dry(g),g,lights.phase);
   if(a.id==='hq_granary'){
@@ -957,7 +1302,7 @@ function drawObject(c: C, a: Vertical, t: number, g: GameState, lights: Lighting
       c.beginPath(); c.moveTo(0,2); c.lineTo(w-2,9); c.lineTo(w-2,h-2); c.lineTo(0,h-7);
       c.closePath(); c.clip(); c.drawImage(img,sx,sy,w,h,0,0,w,h); c.restore();
     }
-    if(g.season==='autumn' && (g.weatherState==='monsoon_rain'||g.weatherState==='typhoon_gust')) coveredMats(c);
+    if(yardMode(g)==='covered') coveredMats(c);
   }
   if (a.id === 'water_reservoir') waterfall(c,t,g.nodes.water_reservoir.level,g,lights.phase);
   if (key.startsWith('house_') && details[key]) {
@@ -994,20 +1339,10 @@ function drawObject(c: C, a: Vertical, t: number, g: GameState, lights: Lighting
   }
 }
 export function grassPositions(g:GameState){
-  const roads=ROAD_EDGES.map(e=>({path:roadPoints(e),radius:e.width/2+14}));
-  const boxes=buildings(g).map(a=>{
-    const [w,h]=spriteSize(a.key);
-    return {l:a.x-w/2-9,r:a.x+w/2+9,t:a.y-h,b:a.y+12};
-  });
-  const points:XY[]=[];
-  for(let i=0;i<30000 && points.length<(g.season==='winter'?880:1600);i++){
+  const points:XY[]=[],ctx=placementContext(g);
+  for(let i=0;i<50000 && points.length<(g.season==='winter'?1300:1600);i++){
     const x=Math.round(10+noise(i+337)*(WORLD_W-20)), y=Math.round(402+noise(i+9182)*(WORLD_H-420));
-    if(plazaClearance(x,y)||wet(x,y,g.nodes.water_canal.level,18)||
-       fields.some(f=>x>=f.left-8&&x<=f.right+8&&[x-8,x,x+8].some(px=>{
-         const [u,v]=f.edges(Math.max(f.left,Math.min(px,f.right)));
-         return y>=u-9&&y<=v+27;
-       }))||boxes.some(b=>x>=b.l&&x<=b.r&&y>=b.t&&y<=b.b)||
-       roads.some(r=>nearPath(x,y,r.path,r.radius))) continue;
+    if(!safeSpot(x,y,8,11,'grass',ctx)) continue;
     points.push([x,y]);
   }
   return points;
@@ -1163,19 +1498,42 @@ function lightmap(c:C, canvas:HTMLCanvasElement, lights:Lighting, g:GameState, t
     }
   }
   if (lights.screen && lights.lens) cinemaBeam(c,t,lights.screen,lights.lens,lights.gain);
-  if (top<1920 && top+h>1530) riverReflections(c,g,t,lights.bankLights,lights.phase);
+  if (top<2080 && top+h>1690) riverReflections(c,g,t,lights.bankLights,lights.phase);
   c.restore();
 }
 
 export function createIsoRenderer() {
   let lightPhase:number|undefined, startPhase=0, target=-1, started=0;
   let mast=0, initialized=false;
+  let puddleWetness: number | undefined;
   let lightCanvas: HTMLCanvasElement | undefined;
   let village: ReturnType<typeof createVillage> | undefined,
     lastT = 0,
     schedule = '';
   let stamp = '',
     scene: ReturnType<typeof landscape> | undefined;
+  const getDebugState = () => ({
+    puddleWetness: puddleWetness ?? 0,
+    puddleCount: RAIN_PUDDLES.length,
+    activeHumans: village ? village.agents.filter(isHumanAgent).length : 0,
+    activeFieldWorkers: village ? village.agents.filter(isFieldWorker).length : 0,
+    pigs: village ? village.agents.filter((a) => a.role === 'pig').length : 0,
+    pigkeepers: village ? village.agents.filter((a) => a.role === 'pigkeeper').length : 0,
+  });
+  if (typeof window !== 'undefined') {
+    const debugHandle = Object.defineProperties(
+      { getState: getDebugState },
+      {
+        puddleWetness: { get: () => puddleWetness ?? 0, enumerable: true },
+        puddleCount: { get: () => RAIN_PUDDLES.length, enumerable: true },
+        activeHumans: { get: () => (village ? village.agents.filter(isHumanAgent).length : 0), enumerable: true },
+        activeFieldWorkers: { get: () => (village ? village.agents.filter(isFieldWorker).length : 0), enumerable: true },
+        pigs: { get: () => (village ? village.agents.filter((a) => a.role === 'pig').length : 0), enumerable: true },
+        pigkeepers: { get: () => (village ? village.agents.filter((a) => a.role === 'pigkeeper').length : 0), enumerable: true },
+      },
+    );
+    (window as unknown as { __RED_FLAG_MAP_DEBUG__?: typeof debugHandle }).__RED_FLAG_MAP_DEBUG__ = debugHandle;
+  }
   function render(
     c: C,
     g: GameState,
@@ -1188,18 +1546,22 @@ export function createIsoRenderer() {
   ) {
     c.imageSmoothingEnabled=false;
     const flags=eraFlags(g);
-    const goal=targetPhase(g);
+    const goal=flags.finalAssembly?1:flags.nightDebate?2:targetPhase(g);
+    const isRain = g.weatherState === 'monsoon_rain' || g.weatherState === 'typhoon_gust';
+    const dt = t > lastT ? Math.min(0.1, Math.max(0, t - lastT)) : 0;
     if (lightPhase===undefined || t<lastT) {
       lightPhase=startPhase=target=goal;
       mast=Number(flags.mourning);
+      puddleWetness = isRain ? 1 : 0;
+    } else {
+      puddleWetness = stepPuddleWetness(puddleWetness ?? 0, dt, g.weatherState);
     }
     if (target!==goal) {
       started=t; startPhase=lightPhase; target=goal;
     }
     const span=Math.abs(target-startPhase);
     lightPhase=span ? startPhase+(target-startPhase)*smoothstep(0,1.1*span,t-started) : target;
-    const step=Math.max(0,t-lastT)/1.25;
-    mast=Math.max(0,Math.min(1,mast+(flags.mourning ? step : -step)));
+    mast=Number(flags.mourning);
     const lights=lighting(g,lightPhase,smoothstep(0,1,mast));
     if (!initialized) {
       for (const [key,img] of Object.entries(art))
@@ -1209,7 +1571,7 @@ export function createIsoRenderer() {
     const festival=g.activeFestival;
     const sig = [
       Object.keys(art).length,Boolean(art.festival_night_props_v9),festival?.venue,festival?.eventId,festival?.famineQuiet,festival?.herderRelievedByCadre,
-      g.year,Boolean(art.drying_mats_v8),...Object.values(flags),g.livestock.oxenHealthy,g.industrialEra,g.machinery.handTractors,
+      g.year,Boolean(art.drying_mats_large_v13),...Object.values(flags),g.livestock.oxenHealthy,g.industrialEra,g.machinery.handTractors+(g.machinery.mediumTractors??0),
       g.season,
       g.weatherState,
       g.disposalAct5.landSplitSigned,
@@ -1225,7 +1587,7 @@ export function createIsoRenderer() {
     const next = [
       sig,
       g.industrialEra,
-      g.machinery.handTractors,
+      g.machinery.handTractors+(g.machinery.mediumTractors??0),
       g.youth.arrived,
       Math.min(2, g.livestock.oxenHealthy),
       g.nodes.water_canal.durability < 85,
@@ -1235,7 +1597,7 @@ export function createIsoRenderer() {
     if (!village || schedule !== next) {
       village = createVillage(g);
       schedule = next;
-    } else if (t > lastT) village.step(Math.min(0.1, Math.max(0, t - lastT)));
+    } else if (t > lastT) village.step(dt);
     lastT = t;
     // Ground is immutable between state changes. No tile draws below this pass.
     c.drawImage(scene.base, 0, 0);
@@ -1249,6 +1611,9 @@ export function createIsoRenderer() {
       }
     }
     water(c,g,t,scene.trees,left,top,w,h,lightPhase);
+    if ((puddleWetness ?? 0) > 0.01) {
+      puddles(c,g,t,puddleWetness ?? 0,left,top,w,h,lightPhase);
+    }
     if (top < 182) {
       c.fillStyle = phaseColor(lightPhase,'#bcd8cf','#e49752','#3c4e75');
       c.fillRect(0, 0, WORLD_W, 182);
@@ -1264,9 +1629,9 @@ export function createIsoRenderer() {
       );
     });
     for (const a of list) if (a.crop===undefined) groundShadow(c,a,lights,t);
-    if (g.season==='autumn' && ['monsoon_rain','typhoon_gust'].includes(g.weatherState)) {
-      for (const [frame,x] of [1654,1720,1830,1896].entries())
-        groundShadow(c,{key:'drying_mats_v8',x,y:1113,row:1,frame},lights,t);
+    if (yardMode(g)==='covered') {
+      for (const {frame,x,y} of COVERED_MATS)
+        groundShadow(c,{key:'drying_mats_large_v13',x,y,row:1,frame},lights,t);
     }
     const deckActors: Actor[] = [];
     for (const agent of village.agents) {
@@ -1278,12 +1643,10 @@ export function createIsoRenderer() {
       list.push({ ...actor, actor });
     }
     const sampan = boat(t);
-    if (Math.abs(sampan.x - bridge.x) < 205) drawObject(c, sampan, t, g, lights);
+    if (Math.abs(sampan.x - bridge.x) < 250) drawObject(c, sampan, t, g, lights);
     else list.push(sampan);
     // Feet on the deck or in a gate must render above the corresponding facade.
-    const depth = (a: Vertical) =>
-      a === bridge ? bridge.y - 180 : a.key.startsWith('house_') || (a.id && slots[a.id]) ? a.y - 42 : a.y;
-    list.sort((a, b) => depth(a) - depth(b));
+    list.sort((a, b) => objectDepth(a) - objectDepth(b));
     for (const a of list) {
       const first=lights.emitters.length;
       drawObject(c, a, t, g, lights);
@@ -1295,6 +1658,7 @@ export function createIsoRenderer() {
       }
       if (a === bridge) for (const actor of deckActors) actorShadow(c, actor, lights);
     }
+    drawGrid(c,g);
     atmosphere(c,g,t,left,top,w,h);
     if (mark) {
       const { x, y } = getMapAnchor(mark);
@@ -1334,5 +1698,9 @@ export function createIsoRenderer() {
     if (lightPhase>.01 && w>0 && h>0)
       lightmap(c,lightCanvas??=document.createElement('canvas'),lights,g,t,left,top,w,h);
   }
-  return Object.defineProperty(render,'lightPhase',{ get:()=>lightPhase });
+  return Object.defineProperties(render, {
+    lightPhase: { get: () => lightPhase },
+    puddleWetness: { get: () => puddleWetness ?? 0 },
+    debugState: { get: getDebugState },
+  });
 }

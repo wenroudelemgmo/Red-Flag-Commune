@@ -24,6 +24,7 @@ import {
   resolveEventChoice,
   resolveEventTimeOfDay,
   endFestivalScene,
+  endMourningScene,
   selectDebateTestimony,
   resolveDebateCounterChoice,
   signDebateDecision,
@@ -61,6 +62,7 @@ interface GameStoreState {
   executeAct5Cut2FactoryDisposal:Bound<typeof actions.executeAct5Cut2FactoryDisposal>
   executeAct5Cut3WelfareDirectives:Bound<typeof actions.executeAct5Cut3WelfareDirectives>
   executeAct5Cut4FinalAssembly:Bound<typeof actions.executeAct5Cut4FinalAssembly>
+  openFinalAssemblyScene:Bound<typeof actions.openFinalAssemblyScene>
   game: GameState;
   selectedNodeId: MapNodeId | null;
 
@@ -126,6 +128,7 @@ interface GameStoreState {
   chooseEventOption: (choiceId: string) => void;
   dismissEventFeedback: () => void;
   endFestivalScene: () => void;
+  endMourningScene: () => void;
 
   // 秋季大账本与季末简报
   submitAutumnSettlement: (plan: AutumnSettlementPlan) => void;
@@ -467,10 +470,11 @@ function countUnlockedEvidence(state: GameState): number {
 }
 
 export function findNextPendingRedHeaderDoc(game: GameState): string | null {
-  if (['title', 'game_over', 'final_archive', 'festival_scene'].includes(game.phase)) return null;
+  if (['title', 'game_over', 'final_archive', 'festival_scene', 'mourning_scene'].includes(game.phase)) return null;
   const term = getSolarTerm(game.solarTermIndex);
   const currentDate = term.year * 10000 + term.month * 100 + term.day;
-  return getPendingRedHeaderDocs(currentDate, game.readRedHeaderDocIds)[0]?.id ?? null;
+  const effectiveDate = game.storyFlags.mao_passing_1976_announced ? Math.max(currentDate, 19760909) : currentDate;
+  return getPendingRedHeaderDocs(effectiveDate, game.readRedHeaderDocIds)[0]?.id ?? null;
 }
 
 export function modalGateBlocked(s: GameStoreState) {
@@ -531,8 +535,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   adoptDwarfCultivarAndBaseFert:(...args)=>set(({game})=>({game:actions.adoptDwarfCultivarAndBaseFert(game,...args)})),
   executeAct5Cut1LandSplit:(...args)=>set(({game})=>({game:actions.executeAct5Cut1LandSplit(game,...args)})),
   executeAct5Cut2FactoryDisposal:(...args)=>set(({game})=>({game:actions.executeAct5Cut2FactoryDisposal(game,...args)})),
-  executeAct5Cut3WelfareDirectives:(...args)=>set(({game})=>({game:actions.executeAct5Cut3WelfareDirectives(game,...args)})),
+  executeAct5Cut3WelfareDirectives:(...args)=>set(({game})=>{
+    const next=actions.executeAct5Cut3WelfareDirectives(game,...args)
+    if(next===game)return {}
+    return {game:next,activeRedHeaderDocId:null,ledgerModalOpen:false,assemblyModalOpen:false}
+  }),
   executeAct5Cut4FinalAssembly:(...args)=>set(({game})=>({game:actions.executeAct5Cut4FinalAssembly(game,...args)})),
+  openFinalAssemblyScene:()=>set(({game})=>{
+    const next=actions.openFinalAssemblyScene(game)
+    if(next===game)return {}
+    return {game:next,activeRedHeaderDocId:null,ledgerModalOpen:false,assemblyModalOpen:false}
+  }),
   game: createInitialGameState(),
   selectedNodeId: null,
 
@@ -881,7 +894,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
     // 展示反馈期间先暂停推进，待玩家点击【知悉】后再继续流转
     set({
-      game: next.phase === 'festival_scene' ? { ...next, speed: 0 }
+      game: next.phase === 'festival_scene' || next.phase === 'mourning_scene' || next.phase === 'final_archive'
+        ? { ...next, speed: 0 }
         : next.phase === 'season_running' ? { ...next, speed: prev.speed } : next,
       eventFeedback: feedback,
       activeRedHeaderDocId: feedback ? null : findNextPendingRedHeaderDoc(next),
@@ -897,23 +911,35 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     audioManager.playSfx('paper_flip', 0.75);
 
     const nextPendingDocId = findNextPendingRedHeaderDoc(game);
+    const tutorialExpired = game.year > 1957 || game.season !== 'autumn';
     const shouldShowStep4 =
+      !tutorialExpired &&
       tutorialWaitingForFirstRecord &&
       !tutorialDismissed &&
+      game.phase === 'season_running' &&
+      !pendingPhaseAfterFeedback &&
       Boolean(eventFeedback?.unlockedEvidenceTitle);
 
     set({
       eventFeedback: null,
-      activeRedHeaderDocId: nextPendingDocId,
+      activeRedHeaderDocId: game.phase === 'final_archive' ? null : nextPendingDocId,
       pendingPhaseAfterFeedback: false,
-      ledgerModalOpen: pendingPhaseAfterFeedback || game.phase === 'autumn_ledger',
-      tutorialStep: shouldShowStep4 ? 4 : state.tutorialStep,
-      tutorialWaitingForFirstRecord: shouldShowStep4 ? false : tutorialWaitingForFirstRecord,
+      ledgerModalOpen: game.phase === 'final_archive' ? false : (pendingPhaseAfterFeedback || game.phase === 'autumn_ledger'),
+      tutorialStep: tutorialExpired ? 0 : shouldShowStep4 ? 4 : state.tutorialStep,
+      tutorialWaitingForFirstRecord: tutorialExpired || shouldShowStep4 ? false : tutorialWaitingForFirstRecord,
+      tutorialDismissed: tutorialExpired ? true : tutorialDismissed,
       game: shouldShowStep4 && game.phase === 'season_running' ? { ...game, speed: 0 } : game,
       lastToast: eventFeedback?.unlockedEvidenceTitle
         ? `《${eventFeedback.unlockedEvidenceTitle}》已装入支书档案袋。`
         : state.lastToast,
     });
+  },
+
+  endMourningScene: () => {
+    const state = get();
+    if (modalGateBlocked(state) || state.game.phase !== 'mourning_scene') return;
+    const next = endMourningScene(state.game);
+    set({ game: { ...next, speed: 1 }, activeRedHeaderDocId: findNextPendingRedHeaderDoc(next) });
   },
 
   endFestivalScene: () => {

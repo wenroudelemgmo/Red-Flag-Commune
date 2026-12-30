@@ -120,7 +120,7 @@ export const V10_DAILY_AND_ERA_EVENTS: GameEvent[] = [
         speakerRole: '红旗高级农业生产合作社党支部书记',
         portrait: '/assets/portraits/mo_youcheng.png',
         mood: 'normal',
-        text: '阿满叔说得在理。咱们高级社眼下头一桩事是抓紧处暑追肥除草，让晚稻顺顺当当抽穗。庆云带着人早去早回，货郎带回来的风声我记在心里，大伙儿把账目工分摆得稳稳当当，外头风大也吹不乱阵脚。',
+        text: '阿满叔说得在理。咱们高级社眼下头一桩事是抓紧立冬收晒归仓、冬修清渠与整地种冬绿肥。庆云带着人早去早回，货郎带回来的风声我记在心里，大伙儿把账目工分摆得稳稳当当，外头风大也吹不乱阵脚。',
       },
     ],
     choices: [
@@ -967,6 +967,7 @@ export const V10_DAILY_AND_ERA_EVENTS: GameEvent[] = [
     step: 4,
     category: 'politics',
     venue: 'evening_committee',
+    timeOfDay: 'night',
     speakerName: '周振华',
     speakerRole: '县委农村救灾调查组长',
     portrait: '/assets/portraits/zhou_workteam.png',
@@ -1466,7 +1467,7 @@ export const V10_DAILY_AND_ERA_EVENTS: GameEvent[] = [
     title: '八月桂花夜与山路背药箱的赤脚医生',
     body: [
       '1971年处暑刚过，桂北山坳里满树早桂悄然吐蕊，甜香顺着夜风飘进村庄。半夜三更刚过，大队卫生室的门板就被三队一名喘着粗气的汉子拍响——山坳深处一户产妇突发高热寒战，家里老人急得直想灌两碗生草药汤。',
-      '四十一岁的赤脚医生梁春莲抓起磨得发亮的木药箱和手电筒就往门外冲。这两年自治区推动农村合作医疗忽冷忽热、各处起伏不定，村里药箱里的西药片和记账本都紧巴巴的，可人命关天，莫有成和莫秀英立刻提着马灯跟着摸黑往三队山路跑去。',
+      '三十九岁的赤脚医生梁春莲抓起磨得发亮的木药箱和手电筒就往门外冲。这两年自治区推动农村合作医疗忽冷忽热、各处起伏不定，村里药箱里的西药片和记账本都紧巴巴的，可人命关天，莫有成和莫秀英立刻提着马灯跟着摸黑往三队山路跑去。',
     ],
     dialogueBeats: [
       {

@@ -119,7 +119,7 @@ function VillageSession() {
       : festival ? (festival.famineQuiet ? 'bgm_famine_dusk' : 'bgm_festival_joy')
       : storm ? 'bgm_storm_debate'
       : hardship ? 'bgm_famine_dusk'
-      : year >= 1979 && year <= 1983 && season === 'spring' ? 'bgm_reform_dawn'
+      : year >= 1979 && year <= 1983 ? 'bgm_reform_dawn'
       : seasonal[season] ?? 'bgm_guangxi_village');
   }, [game.phase, game.weatherState, game.muted, meeting, game.political?.halfMastMourning,
     game.political?.climate, game.political?.movementIntensity, game.activeEvent?.category,

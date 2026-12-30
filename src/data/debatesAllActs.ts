@@ -18,8 +18,10 @@ import type {
 import { createDebate1958Session } from './debate1958';
 import { createDebate1966RedGuardSession } from './debate1966RedGuard';
 
+import { createV12DebateSession, type V12DebateKey } from './v12DebatesAndNightMeetings';
+
 type DebateKey = DebateSessionState['debateKey'];
-type LaterDebateKey = Exclude<DebateKey, 'debate_1958_leap' | 'debate_1966_red_guard_office'>;
+type LaterDebateKey = Exclude<DebateKey, V12DebateKey | 'debate_1958_leap' | 'debate_1966_red_guard_office'>;
 
 interface LaterDebateBlueprint {
   id: string;
@@ -2437,7 +2439,7 @@ const DEBATE_1962_DECISIONS: DebateFinalDecision[] = [
 ];
 
 // ============================================================================
-// 第五幕 · 社员大辩论 #7：1983年4月12日 联产承包与二十六年集体家底处置大辩论
+// 第五幕 · 社员大辩论 #7：1983年2月19日（雨水） 联产承包与二十六年集体家底处置大辩论
 // ============================================================================
 
 const DEBATE_1983_INTRO: DebateIntroLine[] = [
@@ -2446,7 +2448,7 @@ const DEBATE_1983_INTRO: DebateIntroLine[] = [
     speakerRole: '县委农村工作组长（大会主持）',
     portrait: '/assets/portraits/zhou_workteam.png',
     mood: 'neutral',
-    text: '“广西壮族自治区红旗生产大队的全体社员代表，安静一下！去年元旦《全国农村工作会议纪要》已经明确，包产到户、包干到户都是社会主义集体经济的生产责任制，同时仍可统一管理水利、大型农机、安排五保生活；今年一月二日印发的《当前农村经济政策的若干问题》试行草案，更强调既要稳定家庭联产承包，又要保全原社队企业、留出折旧与公共提留！今天谷雨前这场大辩论，不争空头口号，只谈清楚五件事：田怎么包、厂归谁管、渠谁来清、人怎么选、老病靠谁托底！”',
+    text: '“广西壮族自治区红旗生产大队的全体社员代表，安静一下！去年元旦《全国农村工作会议纪要》已经明确，包产到户、包干到户都是社会主义集体经济的生产责任制，同时仍可统一管理水利、大型农机、安排五保生活；今年一月二日印发的《当前农村经济政策的若干问题》试行草案，更强调既要稳定家庭联产承包，又要保全原社队企业、留出折旧与公共提留！今天雨水定盘这场大辩论，先把路子辩明白再下地丈量，只谈清楚五件事：田怎么包、厂归谁管、渠谁来清、人怎么选、老病靠谁托底！”',
   },
   {
     speakerName: '韦树根',
@@ -2474,7 +2476,7 @@ const DEBATE_1983_INTRO: DebateIntroLine[] = [
     speakerRole: '红旗大队农机修配厂负责人',
     portrait: '/assets/portraits/qin_guoxing.png',
     mood: 'stern',
-    text: '（与陈文静一同捧着今春修配厂设备盘点补页）“二十六年从旧厢房两把铁锤干到今天，车床、电焊机和工农-12手扶机哪一件不是全村一担担省出来的？说称斤拆卖就拆卖，还没还清的农贷和机手代耕款算谁的？”',
+    text: '（与今年毕业主动调回县农机技术站挂职返乡协助红旗村的陈文静一同捧着今春修配厂设备盘点补页）“二十六年从旧厢房两把铁锤干到今天，车床、电焊机和工农-12手扶机哪一件不是全村一担担省出来的？说称斤拆卖就拆卖，还没还清的农贷和机手代耕款算谁的？”',
   },
   {
     speakerName: '梁春莲',
@@ -2518,41 +2520,41 @@ const DEBATE_1983_TESTIMONIES: DebateTestimony[] = [
     statement:
       '“田都包给各家各户了，社队企业还留着干啥？拖拉机、农机修配厂、砖窑一股脑今儿称斤卖了，换回现钱今晚照人头分光，免得留着肥了管厂的！”',
     pressQuestion:
-      '“韦尚义，你张嘴就把全村家底打包叫卖——请问修配厂房是哪一级出的钱？联营户的股金、未还清的信用社农贷、机手在外未收的代耕款算谁的？更离谱的是，你嘴里喊的‘砖窑’，咱们红旗大队资产清册上真有吗？”',
+      '“韦尚义，你张嘴就把全村家底打包叫卖——请问各摊厂房机具是哪一级出的钱？联营户的股金、折旧、未还清的信用社农贷、机手在外未收的代耕款算谁的？更离谱的是，你连本队在册财产卡和邻乡砖窑账都没分清，就敢喊连夜称斤叫卖？”',
     pressResponse:
-      '“砖窑……我听邻乡有办砖窑的就顺嘴带了一句嘛！至于哪级出资、欠了多少农贷和应收代耕款，我确实没查，我只粗算了机器厂房能卖的现钱！”',
+      '“邻乡那笔砖窑账……我听着顺口混进一锅说了！至于咱本队各级出资、折旧、未还农贷和应收代耕款，我确实没核过清册，只粗算了机器厂房能卖的现钱！”',
     pressRevealsHint:
-      '连有没有砖窑、欠多少农贷都没盘清，竟敢喊着当晚卖厂分钱！翻出《1979年田亩与集体资产摸底清册》和《历年粮钱与农机总册》作权属与折旧基期，结合今春实盘补页，照今年一月文件保全社队企业的精神堵住他！',
+      '连各级出资、折旧、未还农贷与应收代耕款都没盘清，还把邻乡砖窑账和本队修配厂混为一谈连夜叫卖！翻出《1979年田亩与集体资产摸底清册》和《历年粮钱与农机总册》作权属与折旧基期，结合今春实盘补页，照今年一月文件保全社队企业的精神堵住他！',
     shoutText: '慢着！',
     pressDialogue: [
       {
         speaker: 'mo',
         name: '莫有成',
-        text: '“韦尚义，修配厂是哪级出的资？联营股、未还农贷和未收代耕款归谁？还有，你张口要卖的‘砖窑’，红旗大队账册上到底有没有？”',
+        text: '“韦尚义，各级出资、折旧、未还农贷和未收代耕款你盘清了哪一笔？怎么把邻乡砖窑账也跟咱本队修配厂混在一处喊着连夜称斤卖？”',
       },
       {
         speaker: 'opponent',
         name: '韦尚义',
-        text: '（一时语塞，干咳掩饰）“砖窑是我顺口带上的！我只算了机器厂房能卖的现钱，留厂还不是便宜厂长和他亲戚！”',
+        text: '（一时语塞，干咳掩饰）“外乡砖窑是我顺口混一块儿带上的！我只算了机器厂房能卖的现钱，留厂还不是便宜厂长和他亲戚！”',
       },
       {
         speaker: 'crowd',
         name: '修配厂师傅与青年',
-        text: '（陈文静和覃国兴齐声反驳）“连家底有没有砖窑都没弄清就喊称斤卖厂！拆散修配厂，明天插秧拖拉机坏在泥田里找谁修？”',
+        text: '（返乡协助盘账的陈文静和覃国兴齐声反驳）“连本队出资、折旧和农贷都没核清，还把邻乡砖窑账混着叫卖！拆散修配厂，明天插秧拖拉机坏在泥田里找谁修？”',
       },
     ],
     crowdChatter: {
       onStart: '一听“今晚把机器厂房卖了分现钱”，晒谷场上几户急着盖新房的汉子眼睛发亮，修配厂师傅却急红了眼。',
-      onPress: '听说红旗根本没记砖窑、韦尚义连债务都没看，台下顿时爆出一阵哄笑！',
+      onPress: '听说韦尚义连出资债务都没核、竟把邻乡砖窑账都混进红旗清册里叫卖，台下顿时爆出一阵哄笑！',
       onHit: '“分清出资债务，把修配承包、共同经营与依法处置失用单机分列算账！”全场连连点头。',
       onMiss: '韦尚义一甩手：“别拿无关碎纸吓唬人，把资产清册和历年总账拿出来对！”',
     },
     validEvidenceIds: ['land', 'books'],
     rebuttalDialogue: {
       protagonistLine:
-        '“韦尚义，请看《1979年集体资产摸底清册》《历年粮钱农机总册》连同老会计补齐的今春增减实盘！第一，清册上只有修配厂、机具与水电，哪来的砖窑？没建没登的财产怎能凭空列售！第二，基期总册与今春补页清清楚楚分列出资归属、折旧、未还农贷与应收代耕款，债没清怎能连夜分现钱！周组长刚宣读的今年一月试行文件更不支持任意拆散社队企业——咱们把承包经营、共同经营、依法处置失用单机的成本和账按季公开，写清修机服务、折旧、亏损和退约规矩，谁也别想白占便宜，再由全村表决！”',
+        '“韦尚义，请看《1979年集体资产摸底清册》《历年粮钱农机总册》连同老会计补齐的今春增减实盘！第一，本队在册财产卡件件有编号、有实账，岂容你把邻乡砖窑账与本队修配厂混作一谈打包叫卖！第二，基期总册与今春补页清清楚楚分列出资归属、折旧、未还农贷与应收代耕款，债没清怎能连夜称斤分现钱！周组长刚宣读的今年一月试行文件更不支持任意拆散社队企业——咱们把承包经营、共同经营、依法处置失用单机的成本和账按季公开，写清修机服务、折旧、亏损和退约规矩，谁也别想白占便宜，再由全村表决！”',
       opponentReaction:
-        '（韦尚义涨红了脸，摸着后脑勺嘟囔）“……没砖窑算我嘴快说岔了……账按季公开、写死亏损退约不便宜亲戚的话，留厂倒也可以听听方案……”',
+        '（韦尚义涨红了脸，摸着后脑勺嘟囔）“……把邻乡账混进来算我嘴快说岔了……债和折旧按实核清、账按季公开、写死亏损退约不便宜亲戚的话，留厂倒也可以听听方案……”',
       audienceReaction:
         '覃国兴和几名本地青年机修工长舒一口气，连几位原本想分钱的社员也低声议论：“农贷没还清、机器拆卖掉只剩废铁价，确实不划算。”',
     },
@@ -2896,7 +2898,7 @@ const DEBATE_1983_DECISIONS: DebateFinalDecision[] = [
     immediateConsequence: '周振华与四百八十户代表在大会总纲上画押，包干派与护集体派达成共识，有序转入终章四刀逐项落地处置。',
     longTermConsequence: '既放活了四百八十户家庭经营的精气神，又守住了二十六年攒下的修配厂底盘、石渠水脉与老病托底。',
     epilogueSummary:
-      '一九八三年谷雨前夜，红旗大队晒谷场上点亮了十几盏汽灯。四百八十户社员在“统分结合”大会总纲上按下指印——承包田、修配厂、清淤单与老人医疗各得其所，莫有成郑重翻开了二十六年封账的最后一卷。',
+      '一九八三年雨水之夜，红旗大队晒谷场上点亮了十几盏汽灯。四百八十户社员在“统分结合”大会总纲上按下指印——承包田、修配厂、清淤单与老人医疗各得其所，惊蛰起将依约有序下地丈量、走向二十六年封账的最后一卷。',
     persuasionRequired: 60,
     quotaAdjustmentRatio: 1.0,
     politicalRiskDelta: 0,
@@ -2944,7 +2946,7 @@ const LATER_DEBATES: Record<LaterDebateKey, LaterDebateBlueprint> = {
   debate_1959_canteen: {
     id: 'debate_1959_canteen',
     title: '公社秋粮核实与食堂定量工作会：灶上一锅，仓里几成',
-    dateLabel: '1959年11月18日',
+    dateLabel: '1959年10月24日（霜降）',
     location: '广西僮族自治区桂林专区·红旗人民公社会议室',
     minBrokenRequired: 3,
     introLines: DEBATE_1959_INTRO,
@@ -2954,7 +2956,7 @@ const LATER_DEBATES: Record<LaterDebateKey, LaterDebateBlueprint> = {
   debate_1962_sixty: {
     id: 'debate_1962_sixty',
     title: '落实〈农业六十条〉退赔与核算下放大队会：牛债、口粮与共用水渠',
-    dateLabel: '1962年4月16日',
+    dateLabel: '1962年4月20日（谷雨）',
     location: '广西僮族自治区·红旗生产大队部晒谷场议事棚',
     minBrokenRequired: 3,
     introLines: DEBATE_1962_INTRO,
@@ -2994,7 +2996,7 @@ const LATER_DEBATES: Record<LaterDebateKey, LaterDebateBlueprint> = {
   debate_1983_contract: {
     id: 'debate_1983_contract',
     title: '联产承包与二十六年集体家底处置大辩论：田包到户以后，谁在清淤单上签名',
-    dateLabel: '1983年4月12日',
+    dateLabel: '1983年2月19日（雨水）',
     location: '广西壮族自治区·红旗生产大队晒谷场社员代表大会',
     minBrokenRequired: 3,
     introLines: DEBATE_1983_INTRO,
@@ -3004,6 +3006,8 @@ const LATER_DEBATES: Record<LaterDebateKey, LaterDebateBlueprint> = {
 };
 
 export function createDebateSession(key: DebateKey): DebateSessionState {
+  if (key === 'debate_1968_seven_three' || key === 'debate_1971_lin_biao' ||
+      key === 'debate_1976_post_gang' || key === 'debate_1979_reform_road') return createV12DebateSession(key);
   if (key === 'debate_1958_leap') return {...createDebate1958Session(), venueStyle: 'commune_hall'};
   if (key === 'debate_1966_red_guard_office') return createDebate1966RedGuardSession();
   const blueprint = LATER_DEBATES[key];
