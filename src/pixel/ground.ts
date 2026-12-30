@@ -13,9 +13,11 @@ import {
   south,
   basinOutflow, inlet, square, plowing, activeMats, type Field,
   lake,
-  ROAD_EDGES, visibleRoad, COVERED_MATS, terraceAccess,
+  ROAD_EDGES, visibleRoad, COVERED_MATS,
   roadPoints,
   ridges,
+  NODE_ANCHORS,
+  isNodeVisibleOnMap,
   type XY,
 } from './isoWorld';
 type C = CanvasRenderingContext2D;
@@ -32,13 +34,19 @@ export function oval(c: C, x: number, y: number, w: number, h: number, fill: str
   c.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
   c.fill();
 }
+export const ROCK_ABOVE = [43, 22, 48, 26] as const;
 export const stones = [70,510,960,1410,2050,2470,2880,3290,3700,4120].map((x,i) => ({
   x, upper:i%2===0,
-})).map(({ x, upper }, i) => ({
-  x,
-  y: Math.round(upper ? north(x) + 12 + noise(i) * 12 : south(x) - 2 - noise(i) * 6),
-  frame: [1, 2, 3, 1, 0, 3, 2][i % 7],
-}));
+})).map(({ x, upper }, i) => {
+  // North bank uses low-profile shoal rock frames (1/3, height 22-26px) placed well below north(x) so clip never slices tops.
+  const frame = upper ? (i % 4 === 0 ? 1 : 3) : [2, 0, 3, 2, 1][Math.floor(i / 2)];
+  return {
+    x,
+    upper,
+    y: Math.round(upper ? north(x) + 34 + noise(i) * 6 : south(x) - 18 - noise(i) * 6),
+    frame,
+  };
+});
 export const drySection = (x: number) => x > 680 && (x - 680) % 432 < 126;
 export const dry = (g: GameState) =>
   g.nodes.water_canal.level < 2 &&
@@ -117,7 +125,9 @@ export function paddy(f:Field,g:GameState){
     (g.season!=='spring' && !(g.season==='summer' && g.nodes[f.id].irrigationCoverage>0))) return;
   if(!paddies.has(f)) paddies.set(f,surface(f.left+2,f.right-2,x=>{
     const [a,b]=f.edges(x), mid=(a+b)/2;
-    return [Math.min(mid,a+5),Math.max(mid,b-7)];
+    const padTop = f.id==='team1_valley' ? 5 : 2;
+    const padBot = f.id==='team1_valley' ? 7 : 2;
+    return [Math.min(mid,a+padTop),Math.max(mid,b-padBot)];
   }));
   return paddies.get(f);
 }
@@ -250,21 +260,6 @@ export function ground(g: GameState) {
     pave = tile('flagstone');
   c.fillStyle = grass;
   c.fillRect(0, 0, WORLD_W, WORLD_H);
-  if (g.season==='winter') {
-    c.fillStyle='#b49b6866';
-    c.fillRect(0,0,WORLD_W,WORLD_H);
-    for (let i=0;i<1450;i++) {
-      const x=noise(i+232)*WORLD_W,y=noise(i+811)*WORLD_H;
-      const frost=noise(i+89)>.62, radius=12+noise(i+76)*55;
-      oval(c,x,y,radius,radius*.36,frost?'#e6ecdb26':'#99703c21');
-      c.fillStyle=frost?'#f2f4d879':'#e2bf7059';
-      for (let j=0;j<11;j++) {
-        const dx=(noise(i*17+j)-.5)*radius*1.6;
-        const dy=(noise(i*19+j)-.5)*radius*.5;
-        c.fillRect(Math.round(x+dx),Math.round(y+dy),2+j%4,1);
-      }
-    }
-  }
   for (let i = 0; i < 580; i++)
     oval(
       c,
@@ -281,50 +276,75 @@ export function ground(g: GameState) {
     c.fillRect(x, y, 3, 2);
     c.fillRect(x + 3, y - 2, 1, 2);
   }
-  // Overlapping feathered contours share the underlying grass texture.
-  c.save();
-  c.translate(385, 1080);
-  c.transform(1, 0.15, 0, 1.26, 0, 0);
-  for (const [cy, color] of [[-126, '#f8cd6370'], [129, '#214b4380']] as const) {
-    const shade = c.createRadialGradient(0, cy, 34, 0, cy, 335);
-    shade.addColorStop(0, color);
-    shade.addColorStop(1, color.slice(0, 7) + '00');
-    c.fillStyle = shade;
-    c.fillRect(-336, cy - 336, 672, 672);
-  }
-  c.restore();
-  // Blend slope aspect into the grass before cutting the lanes and benches.
-  for(const [cx,cy,rx,ry] of [[3380,695,900,361],[365,1160,320,450],[3800,1375,490,440]]){
-    c.save(); c.translate(cx,cy); c.scale(rx,ry);
-    for(const sign of [-1,1]){
-      const grad=c.createRadialGradient(0,sign*.46,0,0,sign*.46,1);
-      grad.addColorStop(0,sign<0?'#ffd170aa':'#163c32cf');
-      grad.addColorStop(.73,sign<0?'#cfa04f55':'#20443470');
-      grad.addColorStop(1,'#43583800'); c.fillStyle=grad; c.fillRect(-1,-1.5,2,3);
+  // V14 Dots true-pixel terrain boards for Team 2 slope, Team 3 terraces (Lv1 earth / Lv2-3 stone), and Team 4 forestry slope.
+  if (art.slope_team2_v14) c.drawImage(art.slope_team2_v14, 124, 810);
+  const terraceBoard = g.nodes.team3_terrace.level >= 2 ? art.terrace_lv3_stone_v14 : art.terrace_lv1_earth_v14;
+  if (terraceBoard) c.drawImage(terraceBoard, 2610, 370);
+  if (art.forestry_slope_v14) c.drawImage(art.forestry_slope_v14, 3640, 1000);
+  if (g.season==='winter') {
+    c.fillStyle='#b49b6866';
+    c.fillRect(0,0,WORLD_W,WORLD_H);
+    for (let i=0;i<1450;i++) {
+      const x=noise(i+232)*WORLD_W,y=noise(i+811)*WORLD_H;
+      const frost=noise(i+89)>.62, radius=12+noise(i+76)*55;
+      oval(c,x,y,radius,radius*.36,frost?'#e6ecdb26':'#99703c21');
+      c.fillStyle=frost?'#f2f4d879':'#e2bf7059';
+      for (let j=0;j<11;j++) {
+        const dx=(noise(i*17+j)-.5)*radius*1.6;
+        const dy=(noise(i*19+j)-.5)*radius*.5;
+        c.fillRect(Math.round(x+dx),Math.round(y+dy),2+j%4,1);
+      }
     }
-    c.restore();
   }
-  for(const [cx,cy,r] of [[3900,1180,330],[3750,1460,290],[4110,1490,215]]){
-    const shade=c.createRadialGradient(cx,cy,0,cx,cy,r);
-    shade.addColorStop(0,'#34492264'); shade.addColorStop(.68,'#5f542d36'); shade.addColorStop(1,'#735e3000');
-    c.fillStyle=shade; c.fillRect(cx-r,cy-r,2*r,2*r);
-  }
-  for(let i=0;i<27;i++){
-    const contour:XY[]=[];
-    for(let x=3410;x<4190;x+=8) contour.push([x,1020+i*26+38*Math.cos(x/163+i*.09)+.00019*(x-3850)**2]);
-    if(i%3===1) line(c,contour,'#70442426',9);
-    line(c,contour,'#35452348',3); line(c,contour.map(([x,y])=>[x,y-3]),'#efc46950',2);
-  }
-  for(let x=2640;x<4140;x+=11){
-    const y=fields[0].edges(x)[0]-5, h=5+Math.floor(14*noise(x));
-    c.fillStyle='#47563e'; c.fillRect(x,y-h,14,h);
-    c.fillStyle='#979779'; c.fillRect(x,y-h,12,Math.floor(h*.61));
-    c.fillStyle='#d4bd88'; c.fillRect(x,y-h,11,2);
-  }
+  // Subtle damp mossy hollow under the closed SW trough of canal_distribution_basin_v7.
+  oval(c, 2386, 452, 38, 16, '#2b473742');
+  oval(c, 2382, 450, 24, 10, '#4c6d4238');
   const tracks = ROAD_EDGES.filter((e) => e.from !== 'NE' && visibleRoad(g,e)).map((e) => ({
     points: roadPoints(e),
     width: e.width,
   }));
+  // Softly feathered tamped-earth / gravel front yards for built public buildings (and construction pads).
+  for (const id of ['slot_education', 'slot_medical', 'slot_industry', 'slot_militia'] as const) {
+    if (!isNodeVisibleOnMap(g, id)) continue;
+    const [bx, by] = NODE_ANCHORS[id];
+    const n = g.nodes[id];
+    const padX = id === 'slot_education' ? bx - 22 : id === 'slot_industry' ? bx - 20 : id === 'slot_medical' ? bx - 18 : bx - 26;
+    const padY = id === 'slot_education' || id === 'slot_medical' ? by + 10 : by + 6;
+    const rx = n.underConstruction ? 116 : 84 + Math.min(2, n.level - 1) * 18;
+    const ry = n.underConstruction ? 40 : 30 + Math.min(2, n.level - 1) * 6;
+    oval(c, padX, padY, rx + 14, ry + 8, '#6f733938');
+    oval(c, padX, padY, rx + 5, ry + 3, n.underConstruction ? '#9a784666' : '#c0ad6d68');
+    oval(c, padX, padY, rx - 4, ry - 2, n.underConstruction ? '#8e6b4372' : '#cab68478');
+    c.save();
+    c.beginPath();
+    c.ellipse(padX, padY, rx - 6, ry - 3, 0, 0, Math.PI * 2);
+    c.clip();
+    c.globalAlpha = n.underConstruction ? 0.56 : 0.44;
+    c.fillStyle = dirt;
+    c.fillRect(padX - rx, padY - ry, rx * 2, ry * 2);
+    c.globalAlpha = 1;
+    for (let i = 0; i < 65; i++) {
+      const px = padX + Math.round((noise(bx + i * 13) - 0.5) * rx * 1.7);
+      const py = padY + Math.round((noise(by + i * 29) - 0.5) * ry * 1.6);
+      c.fillStyle = i % 3 ? '#7c65454a' : '#e6d8aa58';
+      c.fillRect(px, py, 2 + (i % 3), 1 + (i % 2));
+    }
+    c.restore();
+    // Wet cobbles & damp grass around industry_t1 SE waterwheel outfall.
+    if (id === 'slot_industry' && !n.underConstruction && n.level <= 1) {
+      const wx = bx + 94, wy = by - 14;
+      oval(c, wx, wy, 36, 16, '#28473c46');
+      oval(c, wx + 4, wy + 2, 22, 10, '#44706a48');
+      for (let i = 0; i < 12; i++) {
+        const sx = wx - 22 + Math.round(noise(i * 19 + 7) * 44);
+        const sy = wy - 8 + Math.round(noise(i * 37 + 11) * 16);
+        c.fillStyle = i % 2 ? '#6d7569' : '#8b8f7b';
+        c.fillRect(sx, sy, 4 + (i % 3), 2 + (i % 2));
+        c.fillStyle = '#b9c0a8';
+        c.fillRect(sx + 1, sy, 2, 1);
+      }
+    }
+  }
   for (const [extra, color] of [
     [15, '#58633240'],
     [9, '#b3a95c66'],
@@ -332,54 +352,130 @@ export function ground(g: GameState) {
     [0, dirt],
   ] as const){
     for (const track of tracks) line(c, track.points, color, track.width + extra);
-    // Opaque deck lips in the 384x210 sprite: NE (262,4)..(378,20),
-    // SW (16,110)..(5,198). Overlap the paving by a few pixels under the stone.
-    for(const apron of [
-      [[1913,1745],[1965,1749],[1974,1777],[1990,1804],[1866,1792],[1894,1770]],
-      [[1556,1944],[1583,1989],[1618,1988],[1629,1886],[1594,1910]],
+    // Smoothly feathered NE & SW bridge approach aprons covering full bridge_wide_v13 deck lips without sharp spikes.
+    for (const apron of [
+      [[1906,1744],[1964,1750],[1984,1776],[1982,1798],[1942,1804],[1874,1794],[1888,1768]],
+      [[1562,1938],[1578,1984],[1614,1984],[1634,1942],[1628,1894],[1592,1912]],
     ] as XY[][]){
-      line(c,[...apron,apron[0]],color,extra+2); c.fillStyle=color; c.fill();
+      line(c,[...apron,apron[0]],color,extra+6); c.fillStyle=color; c.fill();
     }
-  }
-  // Low grass shoulders tie the hillside benches together.
-  for (const f of fields) {
-    if (f.id !== 'team3_terrace') continue;
-    const path: XY[] = [];
-    for (let x = f.left; x <= f.right; x += 4) path.push([x, f.edges(x)[1] + 12]);
-    line(c, path, '#324b3833', 43);
-    line(c, path, '#33452f40', 24);
+    // Taper valley branch lanes cleanly to meet the valley paddy bunds (no dangling grass dead-ends).
+    line(c, [[1494, 2220], [1468, 2218]], color, 12 + extra);
+    line(c, [[1988, 2260], [2016, 2262]], color, 12 + extra);
   }
   const meadowLight = c.createRadialGradient(2210,1748,20,2210,1748,204);
   meadowLight.addColorStop(0,'#e8df6655');
   meadowLight.addColorStop(1,'#e8df6600');
   c.fillStyle=meadowLight;
   c.fillRect(2010,1708,390,94);
+  // 2:1 isometric rounded earth yard hugging pigsty_pen_v12 walls (no protruding square ear).
   const {left,right,top,bottom}=PIGSTY_ZONE;
-  const yard:XY[]=[[left+4,top+24],[left+28,top+10],[right-14,top+10],[right-2,top+28],
-    [right+6,1749],[right+70,1754],[right+96,1777],[right+79,1797],[right+32,1802],[right,1800],
-    [right-6,bottom-12],[right-28,bottom-2],[left+18,bottom-6],[left+4,top+24]];
-  line(c,yard,'#94724555',8);
+  const yard:XY[]=[
+    [left + 6, bottom - 44],
+    [left + 84, bottom - 108],
+    [right - 14, bottom - 108],
+    [right - 2, bottom - 76],
+    [left + 216, bottom - 2],
+    [left + 24, bottom - 34],
+    [left + 6, bottom - 44],
+  ];
+  line(c,yard,'#9472454a',12);
   c.fillStyle=dirt;
   c.fill();
   c.save();
   c.clip();
-  c.fillStyle='#dea65e52';
-  c.fillRect(left,top,right-left+96,bottom-top);
-  for(let i=0;i<420;i++){
+  c.fillStyle='#dea65e4c';
+  c.fillRect(left,top,right-left+12,bottom-top+8);
+  for(let i=0;i<320;i++){
     c.fillStyle=i%3?'#8559393c':'#ffe5a448';
-    c.fillRect(left+Math.floor(noise(i)*(right-left+96)),top+Math.floor(noise(i+591)*(bottom-top)),2+i%6,2);
+    c.fillRect(left+Math.floor(noise(i)*(right-left)),top+Math.floor(noise(i+591)*(bottom-top)),2+i%5,2);
   }
   c.restore();
+  // Soft rounded dirt apron outside the SW pigsty gate and east chopping block.
+  for (const [ox, oy, rx, ry] of [[2754, 1822, 26, 11], [3023, 1784, 34, 15]] as const) {
+    oval(c, ox, oy, rx + 7, ry + 4, '#94724540');
+    oval(c, ox, oy, rx, ry, dirt);
+    oval(c, ox, oy, rx - 3, ry - 2, '#dea65e3a');
+  }
   line(c, square, wall, 15);
   c.fillStyle = pave;
   c.fill();
+  // Bluestone threshold steps connecting hq_granary south entrance directly to the threshing square north edge.
+  {
+    const sx = 1766, sy = 994, sw = 58, sh = 35;
+    c.fillStyle = '#5a634255';
+    c.fillRect(sx - 4, sy + 2, sw + 8, sh - 2);
+    c.save();
+    c.beginPath();
+    c.rect(sx, sy, sw, sh);
+    c.clip();
+    c.fillStyle = pave;
+    c.fillRect(sx, sy, sw, sh);
+    c.fillStyle = '#d4d0b83a';
+    c.fillRect(sx, sy, sw, sh);
+    for (const ry of [1002, 1011, 1020]) {
+      c.fillStyle = '#475049aa';
+      c.fillRect(sx + 1, ry, sw - 2, 2);
+      c.fillStyle = '#dcd7beaa';
+      c.fillRect(sx + 2, ry - 1, sw - 4, 1);
+    }
+    c.fillStyle = '#3f494288';
+    c.fillRect(sx, sy, 2, sh);
+    c.fillRect(sx + sw - 2, sy, 2, sh);
+    c.restore();
+  }
   dryingYard(c,g);
   plazaEdges(c,tracks);
   for (const f of fields) {
     const high = f.id === 'team3_terrace',
       slope = f.id === 'team2_slope',
       eroded = high && g.nodes.team3_terrace.level < 2,
-      cane = f.id === 'team4_forestry';
+      cane = f.id === 'team4_forestry',
+      dotsBoard = high || slope || cane;
+    if (dotsBoard) {
+      const hasBoard = Boolean(
+        slope ? art.slope_team2_v14 : cane ? art.forestry_slope_v14 : terraceBoard,
+      );
+      const topIn: XY[] = [], botIn: XY[] = [];
+      for (let x = f.left + 2; ; x = Math.min(f.right - 2, x + 2)) {
+        const [a, b] = f.edges(x);
+        const mid = (a + b) * 0.5;
+        topIn.push([x, Math.min(mid, a + 2)]);
+        botIn.push([x, Math.max(mid, b - 2)]);
+        if (x >= f.right - 2) break;
+      }
+      const loopIn = [...topIn, ...botIn.reverse(), topIn[0]];
+      c.save();
+      c.beginPath();
+      for (const [x, y] of loopIn) c.lineTo(x, y);
+      c.closePath();
+      c.clip();
+      if (!hasBoard) {
+        c.fillStyle = dirt;
+        c.fillRect(f.left, 0, f.right - f.left, WORLD_H);
+        c.fillStyle = eroded ? '#a3442355' : cane ? '#6e492e58' : pal.mud + '99';
+        c.fillRect(f.left, 0, f.right - f.left, WORLD_H);
+      }
+      if (mud.has(f)) {
+        c.fillStyle = '#5c40246e';
+        c.fillRect(f.left, 0, f.right - f.left, WORLD_H);
+        for (let i = 0; i < (f.right - f.left) * 1.1; i++) {
+          const x = Math.floor(f.left + 4 + noise(i + f.left) * Math.max(1, f.right - f.left - 8));
+          const [a, b] = f.edges(x);
+          const y = Math.round(a + 3 + noise(i + 41) * Math.max(1, b - a - 6));
+          c.fillStyle = i % 3 ? '#3f2a1a4a' : '#b7916144';
+          c.fillRect(x, y, 4 + Math.floor(noise(i + 1) * 9), 1);
+        }
+      }
+      const film = paddy(f, g);
+      if (film) paintBed(c, film, 0, false, false, shallow);
+      if (g.disposalAct5.landSplitSigned && !cane) {
+        const { paths } = ridges(f, true);
+        paths.forEach((p) => bund(c, p, 5));
+      }
+      c.restore();
+      continue;
+    }
     const top: XY[] = [],
       bottom: XY[] = [];
     for (let x = f.left; ; x = Math.min(f.right, x + 2)) {
@@ -388,9 +484,8 @@ export function ground(g: GameState) {
       bottom.push([x, b]);
       if (x === f.right) break;
     }
-    const maxWallH = high || slope ? 24 : 6;
+    const maxWallH = 6;
     const taper = (x: number) => {
-      if(high || slope) return 1;
       const u = (x - f.left) / (f.right - f.left);
       return Math.pow(Math.sin(Math.PI * Math.max(0, Math.min(1, u))), 0.6);
     };
@@ -406,47 +501,16 @@ export function ground(g: GameState) {
       c.fill();
     };
     for (const extra of [9,6,3]) apron(maxWallH+extra, '#203b3027');
-    apron(maxWallH, slope ? grass : high && !eroded ? wall : dirt);
+    apron(maxWallH, dirt);
     c.save();
     c.clip();
-    apron(maxWallH, slope ? '#374a26a6' : high && !eroded ? '#2e384438' : '#5c3c227a');
-    if (slope) {
-      apron(22, '#9a6c39');
-      apron(17, '#788039');
-      apron(5, '#98ab49');
-      for (const [x,y] of bottom) {
-        c.fillStyle = noise(x) > .4 ? '#435b2caa' : '#c5c863aa';
-        c.fillRect(x,y+2,2,Math.round(2+noise(x+y)*8));
-      }
-    } else if(high && !eroded){
-      for(const [x,b] of bottom) for(let j=0;j<3;j++){
-        const y=b+8*j, u=(x+7*j)%15;
-        c.fillStyle=u===0?'#414e46':noise(Math.floor((x+7*j)/15)+j)>.5?'#798278':'#888b79';
-        c.fillRect(x,y,2,7);
-        c.fillStyle=u<2?'#45524a':'#bcb89a'; c.fillRect(x,y,2,1);
-        c.fillStyle='#34463f'; c.fillRect(x,y+7,2,1);
-        if(noise(x+j)<.14){c.fillStyle='#4c622e'; c.fillRect(x,y+5,4,3);}
-      }
-      if(paddy(f,g) && fields.indexOf(f)<7){
-        const x=3550+fields.indexOf(f)%3*184,y=f.edges(x)[1];
-        c.fillStyle='#2b433a'; c.fillRect(x-4,y,17,24);
-        c.fillStyle='#76ada1'; c.fillRect(x,y,9,24);
-        c.fillStyle='#d6edcc'; c.fillRect(x+1,y,2,21); c.fillRect(x-2,y+21,13,3);
-      }
-    } else if(eroded){
-      apron(24,'#783d23'); apron(19,'#9a4e2c');
-      for(const [x,y] of bottom){
-        if(noise(x+y)>.82){c.fillStyle='#562f2085'; c.fillRect(x,y+3,2,noise(x)*19);}
-        if(noise(x)>.66){c.fillStyle='#818032'; c.fillRect(x,y,3,noise(x+y)*8);}
-      }
-    } else {
-      for (let x=f.left+4; x<f.right; x+=high ? 11 : 15) {
-        const b = f.edges(x)[1];
-        c.fillStyle = high && !eroded ? '#d6d4be55' : '#9c734452';
-        c.fillRect(x,b+2,8,2);
-        c.fillStyle = '#2d261d72';
-        c.fillRect(x,b+Math.round(maxWallH*taper(x)*.52),9,2);
-      }
+    apron(maxWallH, '#5c3c227a');
+    for (let x=f.left+4; x<f.right; x+=15) {
+      const b = f.edges(x)[1];
+      c.fillStyle = '#9c734452';
+      c.fillRect(x,b+2,8,2);
+      c.fillStyle = '#2d261d72';
+      c.fillRect(x,b+Math.round(maxWallH*taper(x)*.52),9,2);
     }
     c.restore();
     const loop = [...top, ...bottom.reverse(), top[0]];
@@ -456,12 +520,8 @@ export function ground(g: GameState) {
     c.fill();
     c.save();
     c.clip();
-    c.fillStyle = mud.has(f) ? '#826846ae' : eroded ? '#a3442366' : cane ? '#4e68297d' : pal.mud + 'c9';
+    c.fillStyle = mud.has(f) ? '#826846ae' : pal.mud + 'c9';
     c.fillRect(f.left, 0, f.right - f.left, WORLD_H);
-    if (slope) {
-      line(c, top, '#334a3538', 18);
-      line(c, top, '#334a3538', 8);
-    }
     for (let i = 0; i < (f.right - f.left) * 1.8; i++) {
       const x = Math.floor(f.left + noise(i + f.left) * (f.right - f.left)),
         [a, b] = f.edges(x),
@@ -474,32 +534,8 @@ export function ground(g: GameState) {
     const { paths, large } = ridges(f, g.disposalAct5.landSplitSigned);
     paths.forEach((p,i)=>bund(c,p,i<large?10:5));
     c.restore();
-    bund(c,loop,6,high && !eroded);
+    bund(c,loop,6,false);
   }
-  for(const j of [0,7]){
-    const path=terraceAccess(j);
-    line(c,path,'#544129',10); line(c,path,'#b49462',7);
-    for(let i=1;i<path.length;i++){
-      const [x,y]=path[i-1],[u,v]=path[i];
-      if(x!==u) continue;
-      for(let sy=Math.min(y,v);sy<Math.max(y,v);sy+=6){
-        c.fillStyle='#483e2c'; c.fillRect(x-5,sy,10,4);
-        c.fillStyle='#cfba93'; c.fillRect(x-5,sy,10,2);
-      }
-    }
-  }
-  const rill:XY[]=[[546,586],[584,675],[571,804]];
-  for(const f of fields.filter(f=>f.id==='team2_slope')){
-    const y=f.edges(f.right)[1];
-    rill.push([f.right+12,y-92],[f.right+12,y+8]);
-    for(let i=0;i<4;i++){
-      const x=f.right-32+i*4, yy=f.edges(x)[1]+5+i*5;
-      c.fillStyle='#554828'; c.fillRect(x,yy,14,5);
-      c.fillStyle='#cfac73'; c.fillRect(x,yy,13,3);
-    }
-  }
-  line(c,rill,'#73512f',9); line(c,rill,dry(g)?'#ae7741':'#739e87',5);
-  line(c,rill,'#e7e89b77',1);
   const map = waterways(g.nodes.water_canal.level);
   paintBed(c,map.lake);
   paintBed(c,map.brook,5);

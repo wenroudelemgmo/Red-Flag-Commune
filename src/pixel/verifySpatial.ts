@@ -6,7 +6,7 @@ import { findNextPendingRedHeaderDoc } from '../store/gameStore';
 import { RED_HEADER_DOCS, getSolarTermForYearSeason, V12_NIGHT_MASS_DEBATES, V12_NEW_FESTIVAL_EVENTS } from '../data';
 import { V7_FESTIVAL_EVENTS } from '../data/v7DailyAndFestivalEvents';
 import { art, manifest, type Sizes } from './isoSprites';
-import { audienceGroup, createVillage, drying, IDLE_SLOTS, isFieldWorker, isHumanAgent, onPlazaProp, pose, resolveActorSpriteKey, shortestPath, type Agent } from './isoEntities';
+import { audienceGroup, createVillage, drying, IDLE_SLOTS, isFieldWorker, isHumanAgent, onPlazaProp, pose, resolveActorSpriteKey, shortestPath, V14_WINTER_IDLE_SLOTS, winterAppearance, type Agent } from './isoEntities';
 import {
   buildings, PIGSTY_ZONE, PIGSTY_PEN_POLYGON, pointInPigstyPen, pigsty, RAIN_PUDDLES, ARCHES, canal, channel,
   basin,
@@ -46,11 +46,11 @@ import type { MapNodeId } from '../engine/types';
 import { dimensions } from './spriteDimensions';
 import { footprint, safeSpot, powerGrid, gridTerminal, gridSpans, damWireOrigins, transformer, transformerTerminals, spanSag, objectDepth, seasonalTreeKey, treeSwayShifts, stepPuddleWetness, crops, scenery, getMapAnchor, hitIsoNode, grassPositions, onBridgeDeck } from './isoRenderer';
 import { boat } from './water';
-import { stones } from './ground';
+import { stones, ROCK_ABOVE } from './ground';
 
-import {placementContext} from './isoRenderer';
+import {placementContext, margins} from './isoRenderer';
 import {V13_IDLE_SLOTS} from './isoEntities';
-import {visibleRoad,COVERED_MATS,yardMode,terraceAccess,activeMats,pierFoam} from './isoWorld';
+import {visibleRoad,COVERED_MATS,yardMode,terraceAccess,activeMats,pierFoam,t2TaperL,t2TaperR,t3TaperL,t3TaperR} from './isoWorld';
 import {treeRoot} from './isoRenderer';
 const sizes: Sizes = {};
 const missingV8: string[] = [];
@@ -88,6 +88,13 @@ assert.deepEqual(manifest.filter(a => a.url.includes('pixel_v9')).map(a => a.key
   ['festival_night_props_v9','festival_crowd_v9_s64']);
 assert.deepEqual(manifest.filter(a=>a.url.includes('/pixel_v13/')).map(a=>a.key).sort(),
   ['bridge_wide_v13','drying_mats_large_v13','event_plaza_props_v13','hand_tractor_trailer_v13_s64','hand_tractor_v13_s64','villager_idle_missing_v13_s64']);
+const assets14 = manifest.filter(a => a.url.startsWith('/assets/pixel_v14/'));
+assert.equal(assets14.length, 16, 'V14 must register all 16 assets');
+assert.deepEqual(assets14.map(a => a.url.slice('/assets/pixel_v14/'.length)).sort(),
+  readdirSync('public/assets/pixel_v14', { recursive: true, encoding: 'utf8' })
+    .filter(p => p.endsWith('.png')).map(p => p.replaceAll('\\', '/')).sort());
+assert.deepEqual(['terrain', 'sprites'].map(dir =>
+  assets14.filter(a => a.url.includes('/' + dir + '/')).length), [4, 12]);
 assert.equal(COVERED_MATS.length,8);
 for(const mats of [DRYING_MATS,COVERED_MATS]) for(const [i,m] of mats.entries()){
   if(i%4) assert.notEqual(m.frame,mats[i-1].frame);
@@ -276,11 +283,32 @@ function visualRoadClear(x:number,y:number,w:number,h:number,skipPlaza:boolean,g
 let audited=0,grassChecked=0,gridCases=0,wireSamples=0,pairChecks=0;
 function auditScenery(g:ReturnType<typeof createInitialGameState>) {
   const {objects,trees}=scenery(g), ctx=placementContext(g);
-  const forest=trees.filter(t=>t.x>=3470&&t.x<=4170&&t.y>=1015&&t.y<=1650);
+  const forest=trees.filter(t=>t.x>=3470&&t.x<=4170&&t.y>=950&&t.y<=1750);
   const upper=forest.filter(t=>t.y<=1315).length;
   const shade=trees.filter(t=>t.x>=1200&&t.x<=2400&&t.y>=1000&&t.y<=1750);
   assert(forest.length>=20&&forest.length<=26&&upper>=8&&forest.length-upper>=12,'cane forest '+forest.length+'/'+upper);
   assert(forest.every(t=>t.scale!>=.72&&t.scale!<=.96));
+  // V14 Team 4 sugarcane canopy occlusion gate: every sugarcane plot must have < 18% area covered by foreground tree canopies.
+  {
+    const caneFields = fields.filter(f => f.id === 'team4_forestry');
+    const treeBoxes = trees.map(t => {
+      const [tw, th] = footprint(t)!;
+      return { x: t.x, y: t.y, w: tw, h: th };
+    });
+    for (let idx = 0; idx < caneFields.length; idx++) {
+      const f = caneFields[idx];
+      let total = 0, covered = 0;
+      for (let x = f.left; x <= f.right; x += 4) {
+        const [a, b] = f.edges(x);
+        for (let y = a; y <= b; y += 4) {
+          total++;
+          if (treeBoxes.some(t => t.y >= y && Math.abs(x - t.x) <= t.w && y >= t.y - t.h && y <= t.y)) covered++;
+        }
+      }
+      const ratio = covered / Math.max(1, total);
+      assert(ratio < 0.18, `${g.year} ${g.season} cane plot ${idx} canopy occlusion ${(ratio * 100).toFixed(1)}% >= 18%`);
+    }
+  }
   assert(shade.length>=8&&shade.length<=12&&shade.filter(t=>t.x<1800).length>=4,'village shade '+shade.length);
   assert(shade.every(t=>t.scale!>=.72&&t.scale!<=.90));
   const counts=[trees.length,trees.filter(a=>a.x>=1000&&a.x<=3100&&a.y>=600&&a.y<=1750).length,
@@ -349,8 +377,12 @@ function auditScenery(g:ReturnType<typeof createInitialGameState>) {
     } else if(!northLine) assert.equal(visualRoadClear(x,y,w,h,skipPlaza,g),null,label+' road visual');
     assert(ctx.doors.every(d=>Math.hypot(x-d.x,y-d.y)>=footW+36),label+' door');
     const top=y-(tree||northLine?footH:h);
-    // The reserved set includes measured roof/fence strips for houses with transparent corners.
-    for(const b of [...boxes.filter(b=>!b.key.startsWith('house_')),...ctx.reserved]) assert(x+footW<b.l||x-footW>b.r||y+8<b.t||top>b.b,label+' building');
+    // The reserved set includes measured roof/fence strips for houses & all 15 public buildings with transparent corners.
+    for(const b of [...boxes.filter(b=>!margins[b.key]),...ctx.reserved]) assert(x+footW<b.l||x-footW>b.r||y+8<b.t||top>b.b,label+' building');
+    if (tree) {
+      for (const [px, py] of powerGrid(g))
+        assert(!(Math.abs(x - px) <= 38 && y >= py - 150 && y - h <= py + 6), label + ' pierces power pole ' + px + ',' + py);
+    }
     // 4. Field & water checks
     for(const f of fields) for(let u=Math.max(f.left,x-footW-18);u<=Math.min(f.right,x+footW+18);u++){
       const [top,bottom]=f.edges(u);
@@ -547,11 +579,30 @@ function auditScenery(g:ReturnType<typeof createInitialGameState>) {
     expectNear(o=>o.key==='festival_night_props_v9' && o.frame===3 && o.row===1 && o.x>1800, 2095, 1365, 'cinema_bench_R', 36);
     assert.equal(objects.filter(o=>o.key==='festival_night_props_v9').length,5,'cinema v9 props');
   }
+  // V14 basin SW dead-end trough sealing gate: boulder + shrub must hug right in front of SW trough (x=2374..2416, y=424..448) with y > basin.y.
+  expectNear(o => o.key === 'karst_rocks_v11' && o.frame === 2 && !o.row && o.x >= 2350 && o.x <= 2430 && o.y > basin.y && o.y <= 470, 2390, 456, 'basin_sw_rock', 6);
+  expectNear(o => o.key === 'plants_variants_v12' && o.x >= 2310 && o.x <= 2350 && o.y >= 445 && o.y <= 472, 2330, 458, 'basin_sw_shrub', 18);
   const grass=grassPositions(g);
   assert.equal(grass.length,g.season==='winter'?1300:1600);
   for(const [x,y] of grass) {
     assert(safeSpot(x,y,8,11,'grass',ctx));
-    assert(boxes.every(b=>x+8<b.l||x-8>b.r||y+8<b.t||y-11>b.b));
+    assert(ctx.reserved.every(b=>x+8<b.l||x-8>b.r||y+8<b.t||y-11>b.b));
+  }
+  // V14 ecological courtyard gate: every built/underConstruction public building keeps rich surrounding trees/plants/grass.
+  for (const id of ['slot_education', 'slot_medical', 'slot_industry', 'slot_militia'] as const) {
+    if (!isNodeVisibleOnMap(g, id)) continue;
+    const [cx, cy] = NODE_ANCHORS[id];
+    const inYard = (x: number, y: number) => Math.abs(x - cx) <= 220 && y >= cy - 260 && y <= cy + 60;
+    const nearTrees = trees.filter(t => inYard(t.x, t.y)).length;
+    const nearPlantsAndRocks = objects.filter(o => {
+      if (!inYard(o.x, o.y)) return false;
+      const fp = footprint(o);
+      return Boolean(fp && (fp[2] === 'foliage' || fp[2] === 'rock'));
+    }).length;
+    const nearGrass = grass.filter(([gx, gy]) => inYard(gx, gy)).length;
+    assert(nearTrees >= 2, `${g.year} ${g.season} ${id} lv=${g.nodes[id].level} uc=${g.nodes[id].underConstruction} nearTrees=${nearTrees} < 2`);
+    assert(nearPlantsAndRocks >= 5, `${g.year} ${g.season} ${id} lv=${g.nodes[id].level} uc=${g.nodes[id].underConstruction} nearPlantsAndRocks=${nearPlantsAndRocks} < 5`);
+    assert(nearGrass >= 28, `${g.year} ${g.season} ${id} lv=${g.nodes[id].level} uc=${g.nodes[id].underConstruction} nearGrass=${nearGrass} < 28`);
   }
   grassChecked+=grass.length;
   gridCases++;
@@ -686,6 +737,14 @@ for (const tier of [0, 1, 2, 3, 4]) {
 
 const clearance = Math.min(...stones.map((a) => Math.abs(a.y - river(a.x) - 18)));
 assert(clearance >= 30);
+// V14 riverbank stones unclipped & submerged-in-water gate: full opaque pixel top >= north(x)+4, bottom <= south(x)-4.
+for (const a of stones) {
+  const top = a.y - ROCK_ABOVE[a.frame];
+  assert(top >= north(a.x) + 4, `stone top clipped/touching north revetment at x=${a.x}: top=${top} vs north=${north(a.x)} (frame=${a.frame})`);
+  assert(a.y <= south(a.x) - 4, `stone bottom clipped/touching south revetment at x=${a.x}: bot=${a.y} vs south=${south(a.x)}`);
+  if (a.upper) assert(a.y >= north(a.x) + 32, `north stone too shallow at x=${a.x}: y=${a.y} vs north=${north(a.x)}`);
+  else assert(a.y <= south(a.x) - 16, `south stone too close to bank at x=${a.x}: y=${a.y} vs south=${south(a.x)}`);
+}
 for (const e of ROAD_EDGES.filter((e) => e.from.startsWith('door_home'))) {
   const bend = Math.abs(e.via![0][0] - (ROAD_NODES[e.from].x + ROAD_NODES[e.to].x) / 2);
   assert(bend >= 6 && bend <= 14);
@@ -859,8 +918,18 @@ for(let j=0;j<8;j++) walk(terraceAccess(j),(x,y)=>{
 });
 for(const [i,f] of fields.entries()) if(i<7 || (i>=8 && i<12)){
   const below=fields[i+1];
-  for(let x=Math.max(f.left,below.left);x<=Math.min(f.right,below.right);x++)
-    assert.equal(below.edges(x)[0]-f.edges(x)[1],24);
+  const wall = i < 7 ? 20 : 22;
+  const tlF = i < 7 ? t3TaperL[i] : t2TaperL[i - 8];
+  const trF = i < 7 ? t3TaperR[i] : t2TaperR[i - 8];
+  const tlB = i < 7 ? t3TaperL[i + 1] : t2TaperL[i - 7];
+  const trB = i < 7 ? t3TaperR[i + 1] : t2TaperR[i - 7];
+  const innerL = Math.max(f.left + tlF, below.left + tlB);
+  const innerR = Math.min(f.right - trF, below.right - trB);
+  for(let x=Math.max(f.left,below.left);x<=Math.min(f.right,below.right);x++){
+    const gap = below.edges(x)[0] - f.edges(x)[1];
+    assert(gap >= wall, `field ${i}->${i+1} gap=${gap} < ${wall} at x=${x}`);
+    if (x >= innerL && x <= innerR) assert.equal(gap, wall, `field ${i}->${i+1} interior gap=${gap} != ${wall} at x=${x}`);
+  }
 }
 for(const season of ['spring','summer','autumn','winter'] as const){
   for(const g of [createInitialGameState(),structuredClone(built)]){
@@ -944,7 +1013,10 @@ for(const event of V12_NIGHT_MASS_DEBATES){
     const v=createVillage(g), people=v.agents.filter(isHumanAgent);
     assert(people.length>=24&&people.length<=32);
     assert.equal(people.filter(a=>a.role==='debate_speaker').length,2);
-    assert.deepEqual(new Set(people.map(resolveActorSpriteKey)),new Set(['villager_idle_missing_v13_s64','villager_idle_poses_v12_s64']));
+    assert.deepEqual(new Set(people.map(resolveActorSpriteKey)),
+      new Set(g.season === 'winter'
+        ? ['villager_idle_winter_v14_s64','villager_idle_poses_v12_s64']
+        : ['villager_idle_missing_v13_s64','villager_idle_poses_v12_s64']));
     const boxes=buildings(g).map(b=>bounds(b,sizes));
     const check=(x:number,y:number,w:number,h:number,self?:typeof props[number])=>{
       const label=[event.id,powered,x,y].join('/');
@@ -1199,9 +1271,9 @@ for (const [suffix,year,season,total,lights,cadres] of [
     herderRelievedByCadre: false,
   };
   const festVillage = createVillage(festCheckState);
-  for (const fa of festVillage.agents.filter(x => x.festivalKind === 'mingle' && x.state === 'rest' && !x.carriesLantern)) {
+  for (const fa of festVillage.agents.filter(x => (x.festivalKind === 'mingle' || x.festivalKind === 'lantern') && x.state === 'rest')) {
     const fp = pose(fa);
-    assert.equal(fp.key, 'villager_idle_poses_v12_s64', 'festival resting walker must use V12 idle sheet');
+    assert.equal(fp.key, 'villager_idle_poses_v12_s64', 'festival resting walker (even with lantern) must use V12 idle sheet, never morph to gather');
     assert.equal(fp.rows, 4);
   }
   const speechCheckState = { ...createInitialGameState(), year: 1966, season: 'autumn' as const, weatherState: 'clear' as const, political: undefined };
@@ -1215,7 +1287,7 @@ for (const [suffix,year,season,total,lights,cadres] of [
       if (sa.audienceTrip?.stage === 'listen') {
         const sp = pose(sa);
         assert(['villager_idle_poses_v12_s64','villager_idle_missing_v13_s64'].includes(sp.key));
-        assert.equal(sp.rows, 4);
+        assert.equal(sp.rows, sp.key === 'villager_idle_poses_v12_s64' ? 4 : 2);
         assert.equal(sp.row % 2, sa.row);
         checkedListeners++;
       }
@@ -1243,12 +1315,13 @@ for (const [season,weatherState] of [
   g.youth.arrived = true;
   g.nodes.slot_medical.level = g.nodes.slot_education.level = g.nodes.slot_industry.level = 1;
   const v = createVillage(g);
-  for (let tick=0; tick<1600; tick++) stepFacing(v,.1);
-  // Assert zero lifted-foot walking frame-2 poses when V12 idle sheet is loaded across all resting/listening agents.
+  for (let tick=0; tick<(season==='winter'?2400:1600); tick++) stepFacing(v,.1);
+  // Assert zero lifted-foot walking frame-2 poses when idle sheets are loaded across all resting/listening agents.
   for (const agent of v.agents) {
     if (isHumanAgent(agent) && agent.state === 'rest' && !agent.festivalKind) {
       const p = pose(agent);
       assert(p.key === 'villager_idle_poses_v12_s64' || p.key === 'villager_idle_missing_v13_s64' ||
+        p.key === 'villager_idle_winter_v14_s64' ||
         p.key === 'herdboy_grazing_s64' || p.key === 'villager_idle_gather_s64' || p.key === 'villager_mourning_s64',
         'resting human used walking frame: ' + agent.role + ' -> ' + p.key);
     }
@@ -1259,11 +1332,136 @@ for (const [season,weatherState] of [
     stepFacing(v,1/60);
   }
 }
+// V14 0-Morphing Hard Gate: 19 roles x 4 seasons x clear/rain x 4 festivals + unloaded fallback check!
+{
+  const baseAgent = createVillage(createInitialGameState()).agents.find(a => a.role === 'farmer')!;
+  const all16Roles = [
+    'farmer','woman','carrier','youth','elder','doctor','teacher','child_boy','child_girl','grandma',
+    'cadre','crew','pigkeeper','auntie','youngman','builder',
+  ] as const;
+  const v14WinterRoles = Object.keys(V14_WINTER_IDLE_SLOTS);
+  const rainRoles = new Set(['farmer','woman','carrier','builder','crew','youth']);
+  for (const role of all16Roles) {
+    for (const season of ['spring','summer','autumn','winter'] as const) {
+      for (const weatherState of ['clear','monsoon_rain','typhoon_gust'] as const) {
+        const rain = weatherState !== 'clear';
+        const isRain = rain && rainRoles.has(role);
+        const isWinter = !isRain && season === 'winter';
+        for (const [node, site] of [['square',false],['paddyW',false],['dam',false],['dam',true],['pigsty',false],['door_slot_education',false],['door_slot_industry',false],['door_hq_granary',false]] as const) {
+          for (const state of ['walk','rest','work'] as const) {
+            const testA: Agent = { ...baseAgent, role, season, weatherState, node, site, state, row: 0, flip: false, gathering: false };
+            const p = pose(testA);
+            const tag = `${role}/${season}/${weatherState}/${node}/site=${site}/${state} -> ${p.key}[r${p.row},f${p.frame}]`;
+            if (isRain) {
+              if (state === 'work' && (role === 'builder' || role === 'crew') && (node === 'dam' || site)) {
+                assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_winter_work_extra_v14_s64', 2, 3, 4, 58], tag);
+              } else if (state === 'walk') {
+                assert.equal(p.key, 'villager_rain_cape_s64', tag);
+              } else {
+                assert.deepEqual([p.key, p.row, p.frame], ['villager_idle_poses_v12_s64', 2, 3], tag);
+              }
+            } else if (isWinter) {
+              // Winter strictly forbids summer work/walk/idle sheets!
+              assert(!['farmer_work_hoe_s64','woman_work_farm_s64','builder_work_site_s64','carrier_work_v8_s64','harvest_busy_v12_s64','villager_zhiqing_s64','pigkeeper_work_v12_s64'].includes(p.key), 'winter stripped to summer work: ' + tag);
+              assert.notEqual(p.key, 'villager_idle_missing_v13_s64', 'winter stripped to V13 summer idle: ' + tag);
+              if (['farmer','carrier','crew','builder','teacher'].includes(role)) {
+                if (state === 'work' && (role === 'carrier' || ((role === 'builder' || role === 'crew') && (node === 'dam' || site)))) {
+                  assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_missing_v14_s64', 3, 4, 4, 58], tag);
+                } else if (state === 'walk') {
+                  assert.equal(p.key, 'villager_winter_male_s64', tag);
+                } else {
+                  assert.deepEqual([p.key, p.row, p.frame], ['villager_idle_poses_v12_s64', 2, 1], tag);
+                }
+              } else if (['woman','doctor'].includes(role)) {
+                if (state === 'walk') assert.equal(p.key, 'villager_winter_female_s64', tag);
+                else assert.deepEqual([p.key, p.row, p.frame], ['villager_idle_poses_v12_s64', 2, 2], tag);
+              } else {
+                assert(v14WinterRoles.includes(role), tag);
+                if (state === 'work' && role === 'pigkeeper' && node === 'pigsty') {
+                  assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_winter_work_extra_v14_s64', 0, 3, 4, 58], tag);
+                } else if (state === 'work' && role === 'youth' && ['dam','door_slot_education','door_slot_industry'].includes(node)) {
+                  assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_winter_work_extra_v14_s64', 1, 3, 4, 58], tag);
+                } else if (state === 'walk') {
+                  assert.equal(p.key, 'villager_' + role + '_winter_s64', tag);
+                } else {
+                  assert.deepEqual([p.key, p.row, p.frame, p.rows, p.cols, p.foot],
+                    ['villager_idle_winter_v14_s64', 0, V14_WINTER_IDLE_SLOTS[role], 2, 9, 58], tag);
+                }
+              }
+            } else {
+              // Normal warm clear season: auntie/youngman/crew must NEVER borrow wrong-role/wrong-gender sheets!
+              if (role === 'auntie') {
+                assert(!['harvest_busy_v12_s64','woman_work_farm_s64','farmer_work_hoe_s64'].includes(p.key), 'auntie cross-role morph: ' + tag);
+                if (state === 'work' && (node === 'paddyW' || (node === 'square' && season === 'autumn' && !rain)))
+                  assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_missing_v14_s64', 0, 4, 4, 58], tag);
+              }
+              if (role === 'youngman') {
+                assert(!['farmer_work_hoe_s64','harvest_busy_v12_s64','woman_work_farm_s64'].includes(p.key), 'youngman cross-role morph: ' + tag);
+                if (state === 'work' && node === 'paddyW')
+                  assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_missing_v14_s64', 1, 4, 4, 58], tag);
+              }
+              if (role === 'crew') {
+                assert.notEqual(p.key, 'builder_work_site_s64', 'crew cross-role morph: ' + tag);
+                if (state === 'work' && (node === 'dam' || site))
+                  assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_missing_v14_s64', 2, 4, 4, 58], tag);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  // Check all 4 festival types with full art loaded: ZERO lantern-walker morphing to villager_idle_gather_s64, and winter festivals stay in winter clothes!
+  for (const [festType, venue, season, famineQuiet] of [
+    ['spring_festival','square','winter',false],
+    ['spring_festival','square','winter',true],
+    ['mid_autumn_harvest','square','autumn',false],
+    ['national_day_cinema','square','winter',false],
+    ['august_first','riverbank','summer',false],
+  ] as const) {
+    const fg = createInitialGameState();
+    fg.season = season;
+    fg.activeFestival = {
+      type: festType, venue, eventId: famineQuiet ? 'v7_fest_1961_famine_spring_festival' : 'test_' + festType,
+      timeOfDay: 'night', title: festType, activeUntilSolarTermIndex: 100, famineQuiet, herderRelievedByCadre: !famineQuiet && festType === 'spring_festival',
+    };
+    const fv = createVillage(fg);
+    for (let tick = 0; tick < 300; tick++) {
+      fv.step(0.1);
+      for (const fa of fv.agents) {
+        if (!fa.festivalKind) continue;
+        const p = pose(fa);
+        if (fa.festivalKind === 'lantern' || fa.festivalKind === 'mingle') {
+          assert.notEqual(p.key, 'villager_idle_gather_s64', `festival lantern/mingle morphed to gather: ${festType}/${fa.festivalKind}/${fa.state}`);
+        }
+        if (season === 'winter' && ['elder','kid_cheer','cadre_shed'].includes(fa.festivalKind)) {
+          assert(['villager_idle_winter_v14_s64','villager_idle_poses_v12_s64'].includes(p.key),
+            `winter festival ${festType}/${fa.festivalKind} not in winter clothes: ${p.key}`);
+        }
+      }
+    }
+  }
+}
 for (const {key} of manifest) delete art[key];
+// Also verify graceful unloaded-V14 fallback (zero cross-role/cross-season borrowing when V14 assets absent).
+{
+  const baseAgent = createVillage(createInitialGameState()).agents.find(a => a.role === 'farmer')!;
+  for (const r of Object.keys(V14_WINTER_IDLE_SLOTS)) {
+    const pWalk = pose({ ...baseAgent, role: r, season: 'winter', weatherState: 'clear', state: 'walk', node: 'square' });
+    assert.equal(pWalk.key, 'villager_' + r + '_s64', 'unloaded V14 winter walk fallback borrowed wrong role: ' + pWalk.key);
+    assert.equal(resolveActorSpriteKey({ ...baseAgent, role: r, season: 'winter', weatherState: 'clear', state: 'walk', node: 'square' }), 'villager_' + r + '_winter_s64');
+  }
+  const pRainWork = pose({ ...baseAgent, role: 'crew', season: 'summer', weatherState: 'monsoon_rain', state: 'work', node: 'dam' });
+  assert.equal(pRainWork.key, 'villager_crew_s64', 'unloaded V14 rain work must not strip to builder_work_site_s64');
+  assert.equal(resolveActorSpriteKey({ ...baseAgent, role: 'crew', season: 'summer', weatherState: 'monsoon_rain', state: 'work', node: 'dam' }), 'villager_winter_work_extra_v14_s64');
+  const pAuntieWork = pose({ ...baseAgent, role: 'auntie', season: 'autumn', weatherState: 'clear', state: 'work', node: 'square', gathering: false });
+  assert.equal(pAuntieWork.key, 'villager_auntie_s64', 'unloaded V14 auntie drying must not borrow woman_work_farm_s64');
+}
 const walkingSheets = manifest.filter(({key}) => sizes[key].width===512 && sizes[key].height===128 &&
   key.startsWith('villager_')).map(a=>a.key).concat('red_guard_s64','water_buffalo_s64');
-assert.equal(walkingSheets.length,21);
-for (const k of ['villager_elder_s64','villager_grandma_s64','villager_youngman_s64','villager_auntie_s64','villager_cadre_s64','villager_pigkeeper_s64'])
+assert.equal(walkingSheets.length,30);
+for (const k of ['villager_elder_s64','villager_grandma_s64','villager_youngman_s64','villager_auntie_s64','villager_cadre_s64','villager_pigkeeper_s64',
+  ...Object.keys(V14_WINTER_IDLE_SLOTS).map(r => 'villager_' + r + '_winter_s64')])
   assert(walkingSheets.includes(k), 'missing walking sheet ' + k);
 for (const key of walkingSheets) assert.equal(directions.get(key)?.size,4,key+' missing walking direction');
 
@@ -1412,11 +1610,18 @@ for (const [season, weather] of [
   const { agents, step } = createVillage(g);
   const still = agents.map(() => 0);
   art.pigkeeper_work_v12_s64=sizes.pigkeeper_work_v12_s64 as HTMLImageElement;
+  art.villager_work_missing_v14_s64=sizes.villager_work_missing_v14_s64 as HTMLImageElement;
+  art.villager_winter_work_extra_v14_s64=sizes.villager_winter_work_extra_v14_s64 as HTMLImageElement;
   // Include the complete outward forage trip after warmup. Idle no longer counts as pigsty work.
+  const tractors = agents.filter(a => a.role === 'tractor' && a.node);
   for (let tick = 0; tick < 1800; tick++) {
     const before = agents.map(a => [a.x,a.y,pose(a).frame]);
     step(0.1);
     stressTicks++;
+    if (tractors.length === 2 && tractors[0].goal === tractors[1].goal && tractors[0].path.length && tractors[1].path.length) {
+      const dist = Math.hypot(tractors[0].x - tractors[1].x, tractors[0].y - tractors[1].y);
+      assert(dist >= 78, `tractors tailgating overlap in ${season} tick=${tick}: dist=${dist.toFixed(1)}`);
+    }
     agents.forEach((a,i) => {
       const p = pose(a), key = resolveActorSpriteKey(a);
       const label = [season,weather,tick,a.role,a.index,a.node,a.state].join(' ');
@@ -1440,6 +1645,7 @@ for (const [season, weather] of [
       if (season === 'winter' && moving) {
         if (['farmer','carrier','crew','builder','teacher'].includes(a.role)) assert.equal(key,'villager_winter_male_s64',label);
         if (['woman','doctor'].includes(a.role)) assert.equal(key,'villager_winter_female_s64',label);
+        if (a.role in V14_WINTER_IDLE_SLOTS) assert.equal(key,'villager_' + a.role + '_winter_s64',label);
       }
       if (a.role === 'buffalo') {
         assert.equal(p.key,moving ? 'water_buffalo_s64' : 'water_buffalo_pasture_s64');
@@ -1461,11 +1667,15 @@ for (const [season, weather] of [
     });
   }
   delete art.pigkeeper_work_v12_s64;
+  delete art.villager_work_missing_v14_s64;
+  delete art.villager_winter_work_extra_v14_s64;
 }
 for (const key of ['water_buffalo_s64','water_buffalo_pasture_s64','buffalo_plow_team_v8_s64',
   'villager_winter_male_s64','villager_winter_female_s64','villager_rain_cape_s64','carrier_work_v8_s64','villager_zhiqing_s64',
   'animal_pig_v12_s48','pigkeeper_work_v12_s64','harvest_busy_v12_s64','villager_idle_poses_v12_s64',
-  'villager_grandma_s64','villager_youngman_s64','villager_auntie_s64','villager_cadre_s64','villager_pigkeeper_s64'])
+  'villager_grandma_s64','villager_youngman_s64','villager_auntie_s64','villager_cadre_s64','villager_pigkeeper_s64',
+  'villager_work_missing_v14_s64','villager_winter_work_extra_v14_s64','villager_idle_winter_v14_s64',
+  ...Object.keys(V14_WINTER_IDLE_SLOTS).map(r => 'villager_' + r + '_winter_s64')])
   assert(coverage.has(key),key);
 
 // Verify Stage 3 human crowd scaling (40-50 normal/winter, 55-65 busy farming with 25-35 active field workers across all 4 teams).
@@ -1637,8 +1847,13 @@ for (const scenario of scenarios) {
           if (a.state === 'work') {
             assert(pointInDryingMat(x, y, -4), [scenario, tick, a.role, x, y, 'worker must stand ON grain mat'].join(' '));
             assert(a.role === 'woman' || a.role === 'auntie');
-            assert.equal(key, 'woman_work_farm_s64');
-            assert.equal(row, 2);
+            if (a.role === 'woman') {
+              assert.equal(key, 'woman_work_farm_s64');
+              assert.equal(row, 2);
+            } else {
+              assert.equal(resolveActorSpriteKey(a), 'villager_work_missing_v14_s64');
+              assert.notEqual(key, 'woman_work_farm_s64');
+            }
             tending++;
           }
         } else {
@@ -1727,7 +1942,7 @@ assert(crossings > 0 && states.size === 7);
 assert(autumnFeet > 0 && tending >= 1000 && DRYING_MATS.length >= 6, `tending=${tending}`);
 console.log({
   audited, pairChecks, wireSamples, grassChecked, gridCases, mats:DRYING_MATS.length, world:[WORLD_W,WORLD_H],
-  speechChecks, v11:assets11.length, v12:assets12.length, puddles:RAIN_PUDDLES.length, crowdReport, houseStyles:new Set(houses.map(h=>h.key)).size,
+  speechChecks, v11:assets11.length, v12:assets12.length, v14:assets14.length, puddles:RAIN_PUDDLES.length, crowdReport, houseStyles:new Set(houses.map(h=>h.key)).size,
   stressTicks, facingSteps, walkingSheets: walkingSheets.length, missingV8, missingV9, festivalChecks,
   autumnFeet,
   tending,

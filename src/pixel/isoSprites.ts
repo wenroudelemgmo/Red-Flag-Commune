@@ -111,11 +111,34 @@ const v13 = {
   sprites: ['villager_idle_missing_v13_s64','hand_tractor_v13_s64','hand_tractor_trailer_v13_s64'],
   props: ['bridge_wide_v13','event_plaza_props_v13','drying_mats_large_v13'],
 };
+const v14 = {
+  terrain: [
+    'slope_team2_v14',
+    'terrace_lv1_earth_v14',
+    'terrace_lv3_stone_v14',
+    'forestry_slope_v14',
+  ],
+  sprites: [
+    'villager_cadre_winter_s64',
+    'villager_elder_winter_s64',
+    'villager_grandma_winter_s64',
+    'villager_youth_winter_s64',
+    'villager_child_boy_winter_s64',
+    'villager_child_girl_winter_s64',
+    'villager_pigkeeper_winter_s64',
+    'villager_youngman_winter_s64',
+    'villager_auntie_winter_s64',
+    'villager_idle_winter_v14_s64',
+    'villager_work_missing_v14_s64',
+    'villager_winter_work_extra_v14_s64',
+  ],
+};
 export const manifest = [
   { ver: 'pixel_v5', pack: groups }, { ver: 'pixel_v6', pack: additions },
   { ver: 'pixel_v7', pack: v7 }, { ver: 'pixel_v8', pack: v8 },
   { ver: 'pixel_v9', pack: v9 }, { ver: 'pixel_v11', pack: v11 },
   { ver: 'pixel_v12', pack: v12 }, { ver: 'pixel_v13', pack: v13 },
+  { ver: 'pixel_v14', pack: v14 },
 ].flatMap(({ ver, pack }) =>
   Object.entries(pack).flatMap(([dir, keys]) =>
     keys.map((key: string) => ({ key, url: '/assets/' + ver + '/' + dir + '/' + key + '.png' })),

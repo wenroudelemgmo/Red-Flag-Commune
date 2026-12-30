@@ -203,9 +203,9 @@ const roads = ROAD_EDGES.map(e=>{
   return {e,p,w:e.width/2,l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...ys),b:Math.max(...ys),plazaInternal};
 });
 const speechZones:XY[] = [[1800,1216],[1782,1251],[1818,1251],[1800,1271],[1766,1284],[1834,1284],
-  [1560,1272],[1492,1290],[1524,1296],[1592,1296],[1626,1290]];
+  [1560,1272],[1492,1282],[1524,1286],[1592,1286],[1626,1282]];
 // Transparent margins above the roof and below the fence, measured in 32px PNG columns.
-const margins:Record<string,number[][]>={
+export const margins:Record<string,number[][]>={
   house_garden_cottage_v11:[[86,51,38,29,18,8,6,16,47],[24,10,5,3,2,4,6,19,37]],
   house_creek_timber_v11:[[65,52,40,26,13,22,28,28,60,69],[47,29,17,10,2,7,23,36,51,156]],
   house_horsehead_v11:[[73,39,5,3,20,32,48,47,61],[57,34,21,16,2,3,20,36,50]],
@@ -214,21 +214,48 @@ const margins:Record<string,number[][]>={
   house_brick_v5:[[62,48,35,23,30,30,57],[27,13,1,1,1,8,22]],
   house_clay_v5:[[29,20,10,2,9,5,29],[34,23,10,3,10,24,37]],
   house_earth_courtyard_v6:[[54,39,31,23,14,3,4,4,35,53,68],[30,12,3,1,1,5,7,7,22,36,49]],
+  clinic_t1:[[66,49,33,17,8,4,29,198],[33,18,8,3,15,31,47,198]],
+  clinic_t2:[[56,28,5,13,27,42,57,71,84,98],[60,44,28,13,1,4,19,36,53,70]],
+  clinic_t3:[[108,90,76,60,44,28,12,5,25,47,68,88],[73,54,37,20,4,3,18,34,50,66,81,98]],
+  construction_site_v5:[[81,64,50,30,28,40,24,34,94],[52,37,21,6,1,11,27,43,59]],
+  hq_granary_t1:[[52,47,39,30,22,15,24,33,44,57,70],[86,70,55,39,23,15,24,39,55,71,87]],
+  hq_granary_t2:[[51,37,30,20,11,1,9,19,29,39,51,248],[79,62,45,28,11,2,7,23,41,58,76,248]],
+  hq_granary_t3:[[75,61,47,34,20,4,3,24,25,21,45,66,296],[82,66,50,35,19,4,1,15,32,49,65,82,296]],
+  industry_t1:[[68,58,48,39,30,22,19,51,64,79],[57,42,27,13,1,4,20,37,53,70]],
+  industry_t2:[[49,38,34,26,18,14,30,43,56,70],[67,53,38,24,15,21,36,51,65,137]],
+  industry_t3:[[65,56,35,18,18,5,10,18,10,9,61],[70,55,39,23,8,6,21,36,53,70,87]],
+  militia_t1:[[27,17,6,3,8,26,159],[24,13,3,1,12,24,159]],
+  militia_t2:[[49,36,26,13,3,15,15,18,13,29,65],[37,27,19,13,7,1,5,14,23,25,38]],
+  school_t1:[[65,49,35,21,7,1,27,53],[35,20,4,1,16,34,52,143]],
+  school_t2:[[60,48,38,28,18,7,1,20,43],[61,43,25,8,1,10,27,45,63]],
+  school_t3:[[48,26,1,1,15,24,35,44,51,65,80],[76,59,42,25,9,1,10,28,45,63,81]],
+  // Measured 32px columns for canal_distribution_basin_v7; cols 0-1 stop at the closed SW sluice wall (y=410) so sealing rocks/shrubs can hug the dry SW dead-end trough.
+  canal_distribution_basin_v7:[[13,19,37,47,47,50,61,140],[42,42,14,11,12,16,4,8]],
 };
 export function placementContext(g?:GameState){
 const reserved = [...houses,shed,basin,bridge,
   {key:'karst_gorge_left_v6',x:286,y:455},{key:'karst_gorge_right_v6',x:820,y:498},
   ...ARCHES.map(([x,y])=>({x,y,key:'aqueduct_arch_v5'})),
   ...Object.entries(slots).flatMap(([id,key])=>{
-    if(g && !isNodeVisibleOnMap(g,id as MapNodeId)) return [];
-    const [x,y]=NODE_ANCHORS[id as MapNodeId];
+    const mid = id as MapNodeId;
+    if(g && !isNodeVisibleOnMap(g,mid)) return [];
+    const [x,y]=NODE_ANCHORS[mid];
+    if(g){
+      const n=g.nodes[mid];
+      const activeKey = id.startsWith('slot_') && n.underConstruction
+        ? 'construction_site_v5'
+        : key + '_t' + Math.max(1, Math.min(id === 'slot_militia' ? 2 : 3, n.level));
+      return [{x,y,key:activeKey}];
+    }
     return [1,2,3].map(i=>({x,y,key:key+'_t'+Math.min(i,id==='slot_militia'?2:3)}))
       .concat(id.startsWith('slot_') ? [{x,y,key:'construction_site_v5'}] : []);
   })].flatMap(a=>{
     const [w,h]=dimensions[a.key];
     const l=Math.floor(a.x-w/2),r=Math.ceil(a.x+w/2),t=a.y-h,b=a.y;
     const profile=margins[a.key];
-    return profile ? profile[0].map((dy,i)=>({l:l+i*32,r:Math.min(r,l+i*32+32),t:t+dy,b:b-profile[1][i]})) : [{l,r,t,b}];
+    return profile
+      ? profile[0].map((dy,i)=>({l:l+i*32,r:Math.min(r,l+i*32+32),t:t+dy,b:b-profile[1][i]})).filter(o=>o.t<o.b)
+      : [{l,r,t,b}];
   }).concat([{l:pigsty.x-160,r:pigsty.x+160,t:pigsty.y-172,b:pigsty.y}]);
   const lights=(g?buildings(g):houses).flatMap(a=>{
     const [w,h]=dimensions[a.key];
@@ -246,6 +273,8 @@ const accessPaths=[terraceAccess(0),terraceAccess(7)];
 // Cache each column so a footprint tests every pixel, including tapered field ends.
 const terraces = Array.from({length:WORLD_W},(_,x)=>fields
   .filter(f=>x>=f.left && x<=f.right).map(f=>f.edges(x)));
+const caneTerraces = Array.from({length:WORLD_W},(_,x)=>fields
+  .filter(f=>f.id==='team4_forestry' && x>=f.left && x<=f.right).map(f=>f.edges(x)));
 type Kind = 'tree'|'rock'|'pole'|'detail'|'grass'|'foliage'|'fixture'|'trough'|'festival';
 const landmarkVisual:[number,number][] = [
   [40,148],[60,106],[54,102],[62,110],
@@ -326,7 +355,7 @@ function plazaClearance(x:number,y:number,w=0,h=0) {
   return x+w>=1416 && x-w<=2184 && y+8>=1025 && y-h<=1440;
 }
 export const villageShade=(x:number,y:number)=>x>=1200&&x<=2400&&y>=1000&&y<=1750;
-const caneGrove=(x:number,y:number)=>x>=3470&&x<=4170&&y>=1015&&y<=1650;
+const caneGrove=(x:number,y:number)=>x>=3470&&x<=4170&&y>=950&&y<=1750;
 export function treeRoot(x:number,y:number){return villageShade(x,y)||caneGrove(x,y)?10:24}
 export function safeSpot(x:number,y:number,w:number,h:number,kind:Kind,ctx=permanent) {
   const {reserved,roads,doors}=ctx;
@@ -357,9 +386,17 @@ export function safeSpot(x:number,y:number,w:number,h:number,kind:Kind,ctx=perma
   if(tree){
     if(plazaClearance(x,y,w,h) || (x+w>=1955&&x-w<=2280&&y>=1710&&y-h<=1838)) return false;
     if(x>=2184 && x<=2400 && y>=1310 && y<=1460) return false; // winnowing apron
+    // Never let a tree sprout inside the distribution basin's full outer masonry footprint (including SW sluice).
+    if(r>=basin.x-120 && l<=basin.x+120 && b>=basin.y-170 && footT<=basin.y) return false;
+    // Keep trees clear of every power grid pole (+-38px horizontal & pole top canopy zone y-150..y).
+    if(poleCoords.some(([px,py])=>Math.abs(x-px)<=38 && y>=py-150 && y-h<=py+6)) return false;
     if(ctx.lights.some(p=>Math.abs(p.x-x)<=w+p.w/2+4 && p.y+p.h/2>=y-h && p.y-p.h/2<=y)) return false;
     if(doors.some(d=>Math.abs(d.x-x)<w+16 && d.y>=y-h && d.y<=y+8)) return false;
     if(!clearCrown(x,y-28,2*w,h-28,false,roads,true)) return false;
+    // Real canopy envelope clearance over Team 4 sugarcane plots: prevent south/overlapping trees from burying cane beds.
+    const cw = Math.round(w * 0.72);
+    for(let u=Math.max(0,x-cw);u<=Math.min(WORLD_W-1,x+cw);u++)
+      for(const [a,z] of caneTerraces[u]) if(y>=a-6 && y-h<=z-10) return false;
   } else if(!northLine && !clearCrown(x,b,2*w,b-t,skipPlaza,roads)) return false;
   for(let u=Math.max(0,x-footW-22);u<=Math.min(WORLD_W-1,x+footW+22);u++)
     for(const [a,z] of terraces[u]) if(b>=a-20 && footT<=z+20) return false;
@@ -503,17 +540,24 @@ export function scenery(g: GameState) {
   }
   // Reserve the working yards before decorative trees compete for their space.
   const dryAutumn=g.season==='autumn' && !['monsoon_rain','typhoon_gust'].includes(g.weatherState);
-  // Surveyed against max-tier envelopes so upgrades never move a neighbour's laundry.
-  for(const [x,y,scale,frame,r] of [[192,1653,.7,0,0],[2824,1222,.7,1,12],[1412,976,.7,0,0],
-    [1018,950,.7,1,24],[3462,1364,.7,0,0],[1146,1220,.7,1,0]])
-    place({x,y,scale,frame,row:0,key:'drying_racks_split_v12'},r);
+  // Surveyed against max-tier envelopes so upgrades never move a neighbour's laundry (staggered to avoid NE clones).
+  for(const [x,y,scale,frame,r,flip] of [
+    [192,1653,.7,0,0,false],
+    [2384,927,.7,1,18,true],
+    [1412,976,.7,0,0,false],
+    [1018,950,.7,1,24,false],
+    [2754,956,.7,0,18,true],
+    [1146,1220,.7,1,0,true],
+  ] as const)
+    place({x,y,scale,frame,row:0,flip,key:'drying_racks_split_v12'},r);
   for(const [x,y,scale,index] of [[1148,962,.55,5],[1330,963,.56,5],[2335,1230,.56,5],
     [2479,1175,.56,7],[993,995,.56,7],[1498,955,.56,7],[2220,1220,.56,2],[2568,976,.56,2],
     [3679,1236,.56,0],[996,1615,.56,0],[2449,1232,.5,0]])
     if(index || dryAutumn) place({x,y,scale,key:'village_details_v11',frame:index%4,row:index>>2});
-  for(const [x,y] of [[2254,1428],[2224,984]]) place({x,y,frame:2,row:1,key:'village_details_v11',kind:y>1200?'fixture':'detail',scale:.76});
+  for(const [x,y,flip] of [[2298,1372,false],[2210,984,true]] as const)
+    place({x,y,frame:2,row:1,flip,key:'village_details_v11',kind:y>1200?'fixture':'detail',scale:.76},24);
   if(dryAutumn && !flags.mourning && !flags.festival && !flags.nightDebate && !flags.finalAssembly)
-    prop(2186,1396,2,1,'event_plaza_props_v13','fixture',48);
+    prop(2204,1420,2,1,'event_plaza_props_v13','fixture',48);
   const clearings=['slot_education','slot_medical','slot_industry','slot_militia'] as const;
   const wild=clearings.filter(id=>!isNodeVisibleOnMap(g,id));
   for(const id of wild){
@@ -530,30 +574,121 @@ export function scenery(g: GameState) {
       }
     }
   }
-  for(const [x,y,k,scale] of [[1356,1172,1,.72],[1344,1228,2,.72],[1340,1492,1,.72],
-    [1264,1634,0,.75],[1340,1636,8,.76],[1640,1646,2,.72],[1982,1554,1,.73],
-    [2100,1007,0,.74],[2392,1244,2,.75],[1316,1572,1,.72]])
+  // Ecological shade trees around built public buildings (and hq_granary rear) placed deterministically before groves
+  // so every built public slot maintains >= 2 nearby shade trees across Lv1/Lv2/Lv3/construction & all 4 seasons.
+  const builtSlots = clearings.filter((id) => isNodeVisibleOnMap(g, id));
+  const courtyardTreeSpecs: Record<typeof clearings[number], { species: number[]; spots: [number, number, number][] }> = {
+    slot_education: {
+      species: [8, 0, 2, 1],
+      spots: [[-174,-120,.62],[176,-126,.62],[-152,-206,.60],[150,-210,.60],[-194,-42,.58],[192,-46,.58],[-110,-234,.58],[110,-234,.58]],
+    },
+    slot_medical: {
+      species: [2, 1, 7, 5],
+      spots: [[-198,-120,.60],[182,-132,.60],[-208,-68,.58],[-160,-216,.58],[156,-220,.58],[-204,-174,.58],[198,-58,.58],[-112,-238,.56]],
+    },
+    slot_industry: {
+      species: [3, 5, 7, 1],
+      spots: [[-176,-124,.60],[162,-132,.60],[-150,-214,.58],[146,-218,.58],[158,-34,.58],[-190,-44,.58],[-112,-232,.56],[112,-232,.56]],
+    },
+    slot_militia: {
+      species: [9, 5, 1, 3],
+      spots: [[184,-226,.56],[184,-8,.56],[-152,-242,.56],[-176,-120,.58],[174,-128,.58],[-148,-204,.58],[146,-208,.58],[-188,-42,.56]],
+    },
+  };
+  for (const id of builtSlots) {
+    const [cx, cy] = NODE_ANCHORS[id];
+    const spec = courtyardTreeSpecs[id];
+    const slotIdx = clearings.indexOf(id);
+    let placedHere = 0;
+    for (let sIdx = 0; sIdx < spec.spots.length && placedHere < 2; sIdx++) {
+      const [dx, dy, scale] = spec.spots[sIdx];
+      const sp = spec.species[placedHere % spec.species.length];
+      const key = sp === 9 ? 'tree_bamboo_dense_v12' : seasonalTreeKey(newTrees[sp], g.season);
+      if (place({ key, x: cx + dx, y: cy + dy, scale }, 24)) placedHere++;
+    }
+    for (let k = 0; k < 480 && placedHere < 2; k++) {
+      const dx = Math.round((noise(slotIdx * 7919 + k * 23 + 3) * 2 - 1) * 212);
+      const dy = Math.round(-252 + noise(slotIdx * 5381 + k * 37 + 9) * 304);
+      const sp = spec.species[(placedHere + (k > 240 ? 2 : 0)) % spec.species.length];
+      const key = sp === 9 ? 'tree_bamboo_dense_v12' : seasonalTreeKey(newTrees[sp], g.season);
+      if (place({ key, x: cx + dx, y: cy + dy, scale: .56 })) placedHere++;
+    }
+  }
+  // Rear shade trees behind hq_granary (north of y=1000 so villageShade quota stays untouched).
+  for (const [x, y, sp, scale] of [[1608, 765, 7, .68], [1988, 762, 2, .68]] as const) {
+    place({ key: seasonalTreeKey(newTrees[sp], g.season), x, y, scale }, 36);
+  }
+  for(const [x,y,k,scale] of [[1356,1172,1,.72],[1344,1228,2,.72],[1293,1394,1,.72],
+    [1264,1634,0,.75],[1340,1636,8,.76],[1640,1646,2,.72],[1910,1005,1,.72],
+    [2100,1007,0,.74],[2360,1468,1,.72]])
     place({x,y,key:seasonalTreeKey(newTrees[k],g.season),scale},16);
   // Deterministic scatter with a fixed quota per habitat. Keep mature trees on open slopes.
   function grove(seed:number,count:number,species:number[],point:(u:number,v:number)=>XY,scale:number){
-    for(let i=0,n=0;i<6500 && n<count;i++){
+    for(let i=0,n=0;i<12000 && n<count;i++){
       const [px,py]=point(noise(i+seed),noise(i+seed+9791)),x=Math.round(px),y=Math.round(py);
-      if(villageShade(x,y) || (caneGrove(x,y)&&scale<.8)) continue;
+      if(villageShade(x,y) || (caneGrove(x,y)&&scale<.78)) continue;
       if(wild.some(id=>Math.abs(NODE_ANCHORS[id][0]-x)<=150 && Math.abs(NODE_ANCHORS[id][1]-y-90)<110)) continue;
-      const k=species[n%species.length],key=k===9?'tree_bamboo_dense_v12':seasonalTreeKey(newTrees[k],g.season);
+      const k=species[(i>3000 ? n+i : n)%species.length],key=k===9?'tree_bamboo_dense_v12':seasonalTreeKey(newTrees[k],g.season);
       if(place({key,x,y,scale:scale*(.88+.12*noise(i+513))})) n++;
     }
   }
+  // Natural mossy boulder + shrub closure hugging right in front of the closed SW dead-end trough of canal_distribution_basin_v7 (placed before groves so trees never crowd the SW sluice).
+  place({x:2390,y:456,frame:2,row:0,key:'karst_rocks_v11',kind:'rock',scale:.72},0);
+  place({x:2330,y:458,frame:1,row:Number(g.season==='winter'),key:'plants_variants_v12',kind:'foliage',scale:.74},12);
   grove(343,18,[4,4,9,1],(u,v)=>[80+4040*u,north(80+4040*u)-23-82*v],.78);
-  grove(2234,11,[5,3,9,7],(u,v)=>[3470+700*u,1015+300*v],.87);
-  grove(411,14,[7,3,9,5],(u,v)=>[3470+700*u,1316+334*v],.92);
+  grove(2234,11,[5,3,9,7],(u,v)=>[3470+700*u,950+365*v],.84);
+  grove(411,12,[3,9,5,7],(u,v)=>[3470+700*u,1316+434*v],.825);
   grove(812,12,[2,0,8,1,7,6],(u,v)=>[1000+2100*u,600+390*v],.68);
   grove(5782,16,[7,3,8,5,9],(u,v)=>[48+949*u,460+1388*v],.69);
   grove(8993,10,[4,9,1],(u,v)=>[80+4040*u,south(80+4040*u)+44+16*v],.74);
   grove(1741,7,[4,9,1,0,8],(u,v)=>[1480+515*u,2080+475*v],.68);
-  grove(11946,10,[6,7,3,5,8],(u,v)=>[110+3980*u,240+205*v],.9);
+  grove(11946,8,[6,7,3,5,8],(u,v)=>[110+3980*u,240+205*v],.9);
   for(const [i,[x,y]] of [[90,650],[1055,405],[1510,405],[2550,535],[3100,380],[3490,1720],[1560,2180],[1830,2400]].entries())
     prop(x,y,i%4,0,'karst_rocks_v11','rock',96);
+  // Deterministic courtyard plants, karst stones & theme props around built public buildings and hq_granary.
+  {
+    const winterFlag = Number(g.season === 'winter');
+    const yardRings: [number, number][] = [
+      [-142, 18], [138, 16], [-164, -36], [164, -40], [-146, -124], [146, -128],
+      [-92, -184], [92, -184], [-182, 8], [182, 6], [-128, -76], [128, -80],
+      [-48, -196], [48, -196], [-174, -84], [174, -88], [-110, 32], [116, 28],
+    ];
+    for (const id of builtSlots) {
+      const [cx, cy] = NODE_ANCHORS[id];
+      const slotIdx = clearings.indexOf(id);
+      // 1 subtle theme prop (firewood/water vat/buckets from village_props_v6) tucked by a side wall.
+      for (const [dx, dy] of [[-136, -18], [136, -24], [-152, -62], [152, -68], [-192, -32], [192, -32]] as const) {
+        if (place({ x: cx + dx, y: cy + dy, frame: slotIdx % 2, row: 1, key: 'village_props_v6', kind: 'detail', scale: .82 }, 18)) break;
+      }
+      let greenery = 0;
+      const makeGreen = (idx: number) => {
+        const useRock = greenery < 2 && idx % 3 === 0;
+        return useRock
+          ? { key: 'karst_rocks_v11', frame: (slotIdx + idx) % 4, row: 0, kind: 'rock' as Kind, scale: .58 }
+          : idx % 2 === 0
+            ? { key: 'plants_variants_v12', frame: (slotIdx + idx) % 4, row: winterFlag, kind: 'foliage' as Kind, scale: .66 }
+            : { key: 'foliage_seasonal_v11', frame: [0, 1, 3][(slotIdx + idx) % 3], row: winterFlag, kind: 'foliage' as Kind, scale: .68 };
+      };
+      for (let idx = 0; idx < yardRings.length && greenery < 7; idx++) {
+        const [dx, dy] = yardRings[idx];
+        if (place({ ...makeGreen(idx), x: cx + dx, y: cy + dy }, 24)) greenery++;
+      }
+      for (let k = 0; k < 500 && greenery < 7; k++) {
+        const dx = Math.round((noise(slotIdx * 3571 + k * 41 + 17) * 2 - 1) * 212);
+        const dy = Math.round(-252 + noise(slotIdx * 6421 + k * 53 + 29) * 304);
+        if (place({ ...makeGreen(k + 19), x: cx + dx, y: cy + dy }, 12)) greenery++;
+      }
+    }
+    // Flanking bushes & rocks behind hq_granary wings.
+    for (const [x, y, isRock, f] of [
+      [1604, 962, true, 1], [1996, 958, true, 2],
+      [1586, 892, false, 0], [2012, 888, false, 1],
+      [1632, 742, false, 3], [1962, 744, false, 2],
+    ] as const) {
+      if (isRock) place({ x, y, frame: f, row: 0, key: 'karst_rocks_v11', kind: 'rock', scale: .64 }, 24);
+      else place({ x, y, frame: f, row: winterFlag, key: 'plants_variants_v12', kind: 'foliage', scale: .74 }, 24);
+    }
+  }
   if(g.season!=='winter') for(const a of trees.filter(t=>isBamboo(t.key))){
     for(const r of [105,112,98]){
       let done=false;
@@ -697,14 +832,6 @@ function landscape(g: GameState) {
   assertCrossing(art);
   const base = ground(g),
     { objects, trees } = scenery(g);
-  const soil=base.getContext('2d')!;
-  for(const {x,y} of trees) if(x>3200 && y>950 && y<1800){
-    for(const [dy,color] of [[6,'#514123'],[3,'#b69354'],[0,'#72803b']] as const){
-      const arc:XY[]=[];
-      for(let dx=-23;dx<=23;dx++) arc.push([x+dx,Math.round(y+dy+7-dx*dx/66)]);
-      line(soil,arc,color,3);
-    }
-  }
   if (g.season==='winter') {
     const ctx=base.getContext('2d')!;
     ctx.save();
@@ -1125,14 +1252,19 @@ function drawObject(c: C, a: Vertical, t: number, g: GameState, lights: Lighting
       }
     }
     cell(c, key, x, y - actor.lift, actor.cols, actor.rows, actor.frame, actor.row, actor.flip, actor.foot);
-    if (actor.carriesLantern && actor.cols === 8 && art.villager_idle_gather_s64) {
-      // Keep the lantern prop when a festival walker switches to directional strides.
-      c.drawImage(art.villager_idle_gather_s64, 40, 156, 11, 14,
-        Math.round(x) + (actor.flip ? -19 : 8), Math.round(y - actor.lift) - 30, 11, 14);
+    if (actor.carriesLantern && actor.key !== 'festival_crowd_v9_s64' && actor.key !== 'villager_idle_gather_s64' && art.villager_idle_gather_s64) {
+      // Keep the handheld red lantern stable across both walking (cols=8) and standing idle (cols=6/8/9) states.
+      const backFacing = actor.row % 2 === 1;
+      const isChild =
+        actor.key.includes('child') ||
+        (actor.key === 'villager_idle_winter_v14_s64' && (actor.frame === 4 || actor.frame === 5)) ||
+        (actor.key === 'villager_idle_poses_v12_s64' && ((actor.row < 2 && actor.frame === 7) || (actor.row >= 2 && actor.frame === 0)));
+      const lx = Math.round(x) + (backFacing ? (actor.flip ? -15 : 4) : (actor.flip ? -19 : 8));
+      const ly = Math.round(y - actor.lift) - (isChild ? 23 : backFacing ? 28 : 30);
+      c.drawImage(art.villager_idle_gather_s64, 40, 156, 11, 14, lx, ly, 11, 14);
     }
-    if (lit && lights.festival && ((actor as { carriesLantern?: boolean }).carriesLantern ||
-        (actor.key === 'villager_idle_gather_s64' && actor.row === 2 && actor.frame === 0) ||
-        (actor.key === 'festival_crowd_v9_s64' && actor.row === 1 && actor.frame === 2))) {
+    if (lit && lights.festival && (actor.carriesLantern ||
+        (actor.key === 'villager_idle_gather_s64' && actor.row === 2 && actor.frame === 0))) {
       emitters.push({ x:x+(actor.flip?-12:12), y:y-actor.lift-actor.foot+32, radius:66,
         color:'#ff803b', coreAlpha:.68*actor.alpha, haloAlpha:.11*actor.alpha, kind:'lantern' });
     }
@@ -1340,7 +1472,33 @@ function drawObject(c: C, a: Vertical, t: number, g: GameState, lights: Lighting
 }
 export function grassPositions(g:GameState){
   const points:XY[]=[],ctx=placementContext(g);
-  for(let i=0;i<50000 && points.length<(g.season==='winter'?1300:1600);i++){
+  const target = g.season==='winter' ? 1300 : 1600;
+  // Seed natural grass tufts right up to measured building margins around built public buildings and hq_granary.
+  const courtyardSlots = (['slot_education','slot_medical','slot_industry','slot_militia'] as const)
+    .filter(id => isNodeVisibleOnMap(g, id));
+  for (const [sIdx, id] of courtyardSlots.entries()) {
+    const [cx, cy] = NODE_ANCHORS[id];
+    let added = 0;
+    for (let i = 0; i < 950 && added < 36; i++) {
+      const x = Math.round(cx - 214 + noise(sIdx * 4099 + i * 17 + 11) * 428);
+      const y = Math.round(cy - 252 + noise(sIdx * 6151 + i * 29 + 53) * 308);
+      if (!safeSpot(x, y, 8, 11, 'grass', ctx)) continue;
+      points.push([x, y]);
+      added++;
+    }
+  }
+  {
+    const [hx, hy] = NODE_ANCHORS.hq_granary;
+    let added = 0;
+    for (let i = 0; i < 450 && added < 22; i++) {
+      const x = Math.round(hx - 230 + noise(9001 + i * 19) * 460);
+      const y = Math.round(hy - 260 + noise(9733 + i * 31) * 280);
+      if (!safeSpot(x, y, 8, 11, 'grass', ctx)) continue;
+      points.push([x, y]);
+      added++;
+    }
+  }
+  for(let i=0;i<50000 && points.length<target;i++){
     const x=Math.round(10+noise(i+337)*(WORLD_W-20)), y=Math.round(402+noise(i+9182)*(WORLD_H-420));
     if(!safeSpot(x,y,8,11,'grass',ctx)) continue;
     points.push([x,y]);
@@ -1565,7 +1723,7 @@ export function createIsoRenderer() {
     const lights=lighting(g,lightPhase,smoothstep(0,1,mast));
     if (!initialized) {
       for (const [key,img] of Object.entries(art))
-        if (!/^(tile_|karst_peak|karst_gorge|karst_foothill|rice_|corn_|sugarcane_)/.test(key)) pixelsFor(img);
+        if (!/^(tile_|karst_peak|karst_gorge|karst_foothill|rice_|corn_|sugarcane_|slope_|terrace_|forestry_)/.test(key)) pixelsFor(img);
       initialized=true;
     }
     const festival=g.activeFestival;

@@ -109,6 +109,17 @@ export const isFieldWorker = (a: Agent) =>
 export const V13_IDLE_SLOTS:Record<string,number> = {
   cadre:0, crew:1, pigkeeper:2, auntie:3, youngman:4, builder:5,
 };
+export const V14_WINTER_IDLE_SLOTS: Record<string, number> = {
+  cadre: 0,
+  elder: 1,
+  grandma: 2,
+  youth: 3,
+  child_boy: 4,
+  child_girl: 5,
+  pigkeeper: 6,
+  youngman: 7,
+  auntie: 8,
+};
 export const IDLE_SLOTS: Record<string, [number, number]> = {
   farmer: [0, 0],
   woman: [0, 1],
@@ -135,7 +146,7 @@ export const speaking = (a: Agent) => a.role === 'guard' && a.state === 'work' &
 const roadIds = new Map(Object.entries(ROAD_NODES).map(([id,n]) => [n.x+','+n.y,id]));
 const seatOffsets: Record<string, XY[]> = {
   speechSpot: [[-18,35],[18,35],[0,55],[-34,68],[34,68]],
-  squareW: [[-68,18],[-36,24],[32,24],[66,18]],
+  squareW: [[-68,10],[-36,14],[32,14],[66,10]],
 };
 // Footprints of the stage, mast, posters, loudspeaker, stone table, school poster and well.
 const obstacles = [[1800,1102,64,18],[1934,1104,40,13],[1656,1102,60,12],
@@ -166,6 +177,8 @@ function stageFestival(flags: ReturnType<typeof eraFlags>, spawn: (role: string,
       const a = spawn(walking ? 'festival_mingle' : 'festival_static', x, y);
       a.festivalKind = kind;
       a.outfit = kind === 'kid_cheer' ? (i % 2 ? 'child_girl' : 'child_boy')
+        : kind === 'elder' ? (i % 2 ? 'grandma' : 'elder')
+        : kind === 'cadre_shed' ? (i === 0 ? 'cadre' : adults[i % adults.length])
         : kind === 'tea' ? 'doctor' : kind === 'militia' || kind === 'zhiqing' ? 'youth'
         : adults[i % adults.length];
       a.carriesLantern = i < lights;
@@ -230,35 +243,60 @@ export function drying(a: Agent) {
   return a.node === 'square' && a.season === 'autumn' && !raining(a.weatherState) &&
     !a.gathering && !a.site && (a.role === 'woman' || a.role === 'auntie');
 }
+const isRainCoatRole = (role: string) =>
+  ['farmer', 'woman', 'carrier', 'builder', 'crew', 'youth'].includes(role);
+export function winterAppearance(role: string) {
+  if (role === 'winter_male' || role === 'winter_female' || role.endsWith('_winter')) return role;
+  if (['farmer', 'carrier', 'crew', 'builder', 'teacher'].includes(role)) return 'winter_male';
+  if (['woman', 'doctor'].includes(role)) return 'winter_female';
+  if (role in V14_WINTER_IDLE_SLOTS) return role + '_winter';
+  return role;
+}
 // A long stop is legal only if this same action supplies the rendered animation.
-function action(a: Agent): [string, number] | undefined {
+function action(a: Agent): [string, number, number] | undefined {
   const { role, node, season } = a;
   const water = ['dam', 'levee', 'canal'].includes(node);
-  const field = plots[node] && season !== 'winter';
+  const field = Boolean(plots[node]) && season !== 'winter';
+  const rainCoat = raining(a.weatherState) && isRainCoatRole(role);
+  const isWinter = !rainCoat && season === 'winter';
+  if (rainCoat) {
+    if ((role === 'builder' || role === 'crew') && (water || a.site))
+      return ['villager_winter_work_extra_v14_s64', 2, 3];
+    return undefined;
+  }
+  if (isWinter) {
+    if (role === 'pigkeeper' && node === 'pigsty')
+      return ['villager_winter_work_extra_v14_s64', 0, 3];
+    if (role === 'youth' && (water || node === school || node === workshop || node === 'poster'))
+      return ['villager_winter_work_extra_v14_s64', 1, 3];
+    if (role === 'carrier' || ((role === 'builder' || role === 'crew') && (water || a.site)))
+      return ['villager_work_missing_v14_s64', 3, 4];
+    return undefined;
+  }
   if (role === 'pigkeeper' && node === 'pigsty')
-    return ['pigkeeper_work_v12_s64', (a.trips + a.index) % 2];
-  if (role === 'pigkeeper' && field) return ['pigkeeper_work_v12_s64', 2];
-  if ((role === 'builder' || role === 'crew') && (water || a.site))
-    return ['builder_work_site_s64', node === 'dam' || a.site ? 0 : 1];
+    return ['pigkeeper_work_v12_s64', (a.trips + a.index) % 2, 3];
+  if (role === 'pigkeeper' && field) return ['pigkeeper_work_v12_s64', 2, 3];
+  if (role === 'crew' && (water || a.site))
+    return ['villager_work_missing_v14_s64', 2, 4];
+  if (role === 'builder' && (water || a.site))
+    return ['builder_work_site_s64', node === 'dam' || a.site ? 0 : 1, 3];
   if (role === 'carrier') {
     if (field && (season === 'autumn' || season === 'summer') && (a.fieldWorker || a.index % 2 === 0))
-      return ['harvest_busy_v12_s64', 2];
-    return ['carrier_work_v8_s64', water || a.site || a.delivery ? 2 : node === hq || node === 'square' ? 0 : 1];
+      return ['harvest_busy_v12_s64', 2, 3];
+    return ['carrier_work_v8_s64', water || a.site || a.delivery ? 2 : node === hq || node === 'square' ? 0 : 1, 3];
   }
   if (role === 'youth' && (field || water || node === school || node === workshop || node === 'poster'))
-    return ['villager_zhiqing_s64', field ? 0 : node === workshop ? 2 : 1];
-  if (drying(a)) return ['woman_work_farm_s64', 2];
+    return ['villager_zhiqing_s64', field ? 0 : node === workshop ? 2 : 1, 3];
+  if (role === 'auntie' && (field || drying(a)))
+    return ['villager_work_missing_v14_s64', 0, 4];
+  if (drying(a)) return ['woman_work_farm_s64', 2, 3];
   if (field && role === 'youngman')
-    return season === 'spring' ? ['farmer_work_hoe_s64', 1] : ['harvest_busy_v12_s64', a.index % 2];
-  if (field && role === 'auntie')
-    return season === 'autumn' && a.index % 2 === 0
-      ? ['harvest_busy_v12_s64', 1]
-      : ['woman_work_farm_s64', Number(season === 'autumn')];
-  if (field && role === 'woman') return ['woman_work_farm_s64', Number(season === 'autumn')];
+    return ['villager_work_missing_v14_s64', 1, 4];
+  if (field && role === 'woman') return ['woman_work_farm_s64', Number(season === 'autumn'), 3];
   if (field && role === 'farmer') {
     if ((season === 'autumn' || season === 'summer') && (a.fieldWorker || a.index % 2 === 1))
-      return ['harvest_busy_v12_s64', season === 'autumn' ? a.index % 2 : 0];
-    return ['farmer_work_hoe_s64', season === 'autumn' ? 2 : season === 'spring' ? 1 : a.index % 2];
+      return ['harvest_busy_v12_s64', season === 'autumn' ? a.index % 2 : 0, 3];
+    return ['farmer_work_hoe_s64', season === 'autumn' ? 2 : season === 'spring' ? 1 : a.index % 2, 3];
   }
 }
 const assemblySeats:XY[]=[[1662,1169],[1724,1178],[1781,1184],[1844,1181],[1910,1173],
@@ -478,7 +516,10 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
           if(j===14) spur.push([3986,1200]);
           if(j>=15) spur.push(...shortestPath(n,j===15?'caneBend':'caneLower'));
         }
-        if(n==='slopeBank') spur.push([586,y],[586,f.edges(f.right)[0]+35]);
+        if(n==='slopeBank') {
+          const [ea, eb] = f.edges(start);
+          spur.push([576, y], [576, Math.round((ea + eb) / 2)]);
+        }
         if(n==='terrace') spur.push(...terraceAccess(j).slice(1));
         const first = rowPoint(j, start);
         if (dryStep(spur[spur.length - 1], first)) {
@@ -505,12 +546,12 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
       }
     } else if (a.role === 'elder' || a.role === 'grandma') {
       if (n === 'teaLane') spur.push([2420,1330],[2445+(a.index%2?26:-26),1348]);
-      else if (n === 'squareW') spur.push([1515,1282],[1480,1292]);
-      else spur.push([x + (a.index%2 ? 21 : -4), y+(n==='square'?14:22)]);
+      else if (n === 'squareW') spur.push([1515,1274],[1480,1278]);
+      else spur.push([x + (a.index%2 ? 21 : -4), y+(n==='square'?4:22)]);
     } else if (n === 'poster') {
       spur.push([1619,1156]);
     } else if (n === 'squareW' || n === 'squareE') {
-      spur.push([x+(random()-.5)*42,y+14]);
+      spur.push([x+(random()-.5)*42,y+6]);
     } else if (n === 'square') {
       if (drying(a) && mats.length) {
         const m = mats[(a.index + a.trips) % mats.length];
@@ -519,7 +560,7 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
         spur.push([matX, y], [matX, matY]);
       } else {
         const dx = a.site ? (a.index - 2) * 42 : (random() * 2 - 1) * 152;
-        spur.push([x + dx, y + (random() - 0.5) * 14]);
+        spur.push([x + dx, y + (random() - 0.5) * 8]);
       }
     } else {
       const spread = a.site ? 74 : 32;
@@ -834,8 +875,14 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
         a.outfit=outfit; a.row=0; a.flip=i>1;
       }
       const outfits=['farmer','woman','youth','carrier','teacher','auntie','builder','child_girl','child_boy','doctor'];
-      for(const [r,y] of [1225,1284,1343,1402].entries()) for(let i=0;i<9;i++){
-        const a=add('debate_listener',index++,'',0,1540+i*62+24*(r%2),y);
+      for(const [r,yBase] of [1228,1294,1360,1426].entries()) for(let i=0;i<9;i++){
+        const h1 = Math.sin((r * 17 + i * 31 + 7) * 12.9898) * 43758.5453;
+        const h2 = Math.sin((r * 29 + i * 13 + 3) * 78.233) * 43758.5453;
+        const jx = Math.round(((h1 - Math.floor(h1)) * 2 - 1) * 8);
+        const jy = Math.round(((h2 - Math.floor(h2)) * 2 - 1) * 4);
+        const ax = 1538 + i * 62 + 24 * (r % 2) + jx;
+        const ay = Math.max(r === 0 ? 1224 : yBase - 4, Math.min(1432, yBase + jy));
+        const a=add('debate_listener',index++,'',0,ax,ay);
         a.outfit=r===0 ? (i%2?'grandma':'elder') : outfits[(i+r*3)%outfits.length];
         a.row=1; a.flip=a.x>1800;
       }
@@ -925,7 +972,31 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
   }
   function commute(a:Agent,dt:number){
     if(a.path.length){
-      move(a,dt);
+      let stepDt = dt;
+      if (a.role === 'tractor') {
+        const [tx, ty] = a.path[0];
+        const hLen = Math.hypot(tx - a.x, ty - a.y) || 1;
+        const hx = (tx - a.x) / hLen, hy = (ty - a.y) / hLen;
+        for (const b of agents) {
+          if (b === a || b.role !== 'tractor' || !b.node) continue;
+          const rx = b.x - a.x, ry = b.y - a.y, dist = Math.hypot(rx, ry);
+          if (dist >= 115) continue;
+          const ahead = rx * hx + ry * hy;
+          if (ahead <= 0) continue;
+          let sameDir = b.goal === a.goal;
+          if (!sameDir && b.path.length) {
+            const [btx, bty] = b.path[0];
+            const bLen = Math.hypot(btx - b.x, bty - b.y) || 1;
+            sameDir = ((btx - b.x) / bLen) * hx + ((bty - b.y) / bLen) * hy > 0.25;
+          }
+          if (sameDir) {
+            const minScale = b.path.length ? 0.12 : 0;
+            const ratio = dist <= 88 ? minScale : (dist - 88) / (115 - 88);
+            stepDt = Math.min(stepDt, dt * Math.max(minScale, Math.min(1, ratio)));
+          }
+        }
+      }
+      if (stepDt > 0) move(a, stepDt);
       if(a.path.length) return;
       a.node=a.goal;
       // One address at a time. Pass an occupied stop and continue on patrol.
@@ -1212,6 +1283,11 @@ function actorPose(a: Agent, preview: boolean) {
     ? sheet('villager_mourning_s64',0,a.restPose,1,4,58,false) : sheet(idle,0,a.restPose);
   const lift = Number(a.breath < 1.7);
   const idleSprite = (appearance: string, row: number, flip = a.flip) => {
+    if (appearance.endsWith('_winter')) {
+      const wFrame = V14_WINTER_IDLE_SLOTS[appearance.slice(0, -7)];
+      if (wFrame !== undefined && available('villager_idle_winter_v14_s64'))
+        return { ...sheet('villager_idle_winter_v14_s64', row, wFrame, 2, 9, 58, flip), lift };
+    }
     const frame=V13_IDLE_SLOTS[appearance];
     if(frame!==undefined && available('villager_idle_missing_v13_s64'))
       return {...sheet('villager_idle_missing_v13_s64',row,frame,2,6,58,flip),lift};
@@ -1221,40 +1297,64 @@ function actorPose(a: Agent, preview: boolean) {
     }
     return undefined;
   };
+  const walkKeyFor = (appearance: string, fallbackRole: string) => {
+    const key = 'villager_' + appearance + '_s64';
+    if (available(key)) return key;
+    const base = appearance.endsWith('_winter')
+      ? appearance.slice(0, -7)
+      : appearance === 'winter_female'
+        ? 'woman'
+        : appearance === 'winter_male'
+          ? 'farmer'
+          : appearance === 'rain_cape'
+            ? fallbackRole
+            : appearance;
+    const own =
+      fallbackRole &&
+      !['winter_male', 'winter_female', 'rain_cape', 'festival_mingle', 'festival_static', 'debate_speaker', 'debate_listener', 'audience'].includes(fallbackRole) &&
+      !fallbackRole.endsWith('_winter')
+        ? fallbackRole
+        : base;
+    return 'villager_' + own + '_s64';
+  };
   if(r==='debate_speaker'||r==='debate_listener'){
-    const outfit=a.outfit ?? (r==='debate_speaker'?(a.index?'woman':'cadre'):
+    const rawOutfit=a.outfit ?? (r==='debate_speaker'?(a.index?'woman':'cadre'):
       ['elder','woman','child_boy','farmer','youth','child_girl','carrier'][a.index%7]);
-    return idleSprite(outfit,a.row,a.flip) ?? sheet(idle,a.row,a.restPose);
+    const appearance = a.season === 'winter' ? winterAppearance(rawOutfit) : rawOutfit;
+    return idleSprite(appearance,a.row,a.flip) ?? sheet(walkKeyFor(appearance, rawOutfit), a.row, 2, 2, 8);
   }
   if (a.festivalKind) {
     const kind = a.festivalKind, crowd = 'festival_crowd_v9_s64';
     const breathe = (sprite: ReturnType<typeof sheet>) => ({ ...sprite, lift });
-    if (kind === 'gong' || kind === 'drum' || kind === 'clap' ||
-        (rest && (kind === 'lantern' || (kind === 'mingle' && a.carriesLantern && a.mingleBox)))) {
-      const col = kind === 'gong' ? 1 : kind === 'drum' ? 2 : kind === 'clap' ? 3 : 0;
-      return { ...sheet(idle,2,col), lift: Number(Math.sin(p * (col ? 3 : 1.5)) > 0) };
+    if (kind === 'gong' || kind === 'drum' || kind === 'clap') {
+      const col = kind === 'gong' ? 1 : kind === 'drum' ? 2 : 3;
+      return { ...sheet(idle,2,col), lift: Number(Math.sin(p * 3) > 0) };
     }
-    if (kind === 'zhiqing' && available('villager_zhiqing_s64'))
+    if (kind === 'zhiqing' && a.season !== 'winter' && available('villager_zhiqing_s64'))
       return breathe(sheet('villager_zhiqing_s64',1,cycle));
     if (available(crowd)) {
       if (kind === 'militia') return sheet(crowd,0,Math.floor(p/2)%3,2);
       if (kind === 'tea') return breathe(sheet(crowd,0,3,2));
       if (kind === 'seated_back' && !a.outfit?.startsWith('child')) return breathe(sheet(crowd,1,0,2));
       if (kind === 'seated_cheer') return breathe(sheet(crowd,1,1,2));
-      if (kind === 'kid_cheer') return breathe(sheet(crowd,1,2,2));
-      if (kind === 'elder') return breathe(sheet(crowd,1,3,2));
+      if (a.season !== 'winter' && kind === 'kid_cheer') return breathe(sheet(crowd,1,2,2));
+      if (a.season !== 'winter' && kind === 'elder') return breathe(sheet(crowd,1,3,2));
     }
-    const outfit = 'villager_' + a.outfit + '_s64';
-    const fallback = a.outfit === 'winter_female' ? 'woman' : a.outfit === 'winter_male' ? 'farmer' : a.outfit;
+    const rawOutfit = a.outfit ?? 'farmer';
+    const appearance = a.season === 'winter' ? winterAppearance(rawOutfit) : rawOutfit;
     const row = kind === 'projectionist' || kind === 'cadre_shed' ? 1 : a.row;
-    if (rest && a.outfit) {
-      const standing = idleSprite(a.outfit, row, a.flip);
+    if (rest && appearance) {
+      const standing = idleSprite(appearance, row, a.flip);
       if (standing) return standing;
     }
-    const sprite = sheet(available(outfit) ? outfit : 'villager_'+fallback+'_s64',row,rest ? 2 : Math.floor(p)%8,2,8);
+    const sprite = sheet(walkKeyFor(appearance, rawOutfit), row, rest ? 2 : Math.floor(p) % 8, 2, 8);
     return rest ? breathe(sprite) : sprite;
   }
-  if(r==='audience') return idleSprite(a.outfit!,1) ?? sheet('villager_'+a.outfit+'_s64',1,2,2,8);
+  if(r==='audience') {
+    const rawOutfit = a.outfit!;
+    const appearance = a.season === 'winter' ? winterAppearance(rawOutfit) : rawOutfit;
+    return idleSprite(appearance,1) ?? sheet(walkKeyFor(appearance, rawOutfit),1,2,2,8);
+  }
   if(r==='guard') return sheet('red_guard_s64',work?2:a.row,work?cycle+(['poster','schoolPoster'].includes(a.node)?4:0):Math.floor(p)%8,3,8,58,speaking(a)?false:a.flip);
   if(r==='dog') return sheet('animal_dog_v7_s48',rest?2:a.row,rest?a.restPose:cycle,3,4,43);
   if(r==='pig') {
@@ -1268,10 +1368,19 @@ function actorPose(a: Agent, preview: boolean) {
     Number(a.flip),rest?0:cycle,2,4,82,false);
   if(r==='tractor') return sheet(a.node?'hand_tractor_trailer_v13_s64':'hand_tractor_v13_s64',a.row,rest||work?0:cycle,2,4,a.node?92:86,a.flip);
   if(a.node){
-    if(work || rest) {
-      const task = work && action(a);
+    const rainCoat = raining(a.weatherState) && isRainCoatRole(r);
+    const isWinter = !rainCoat && a.season === 'winter';
+    const appearance = rainCoat ? 'rain_cape' : isWinter ? winterAppearance(r) : r;
+    if(work) {
+      const task = action(a);
       if (task) {
-        const [key, row] = task;
+        const [key, row, rows] = task;
+        if (key === 'villager_work_missing_v14_s64' || key === 'villager_winter_work_extra_v14_s64') {
+          if (available(key)) return sheet(key, row, cycle, rows, 4, 58);
+          const standing = idleSprite(appearance, a.row, a.flip);
+          if (standing) return standing;
+          return { ...sheet(walkKeyFor(appearance, r), a.row, 2, 2, 8), lift };
+        }
         if (key === 'carrier_work_v8_s64' && !available(key)) return sheet('builder_work_site_s64',2,cycle);
         if (key === 'villager_zhiqing_s64' && !available(key))
           return row === 0 ? sheet('farmer_work_hoe_s64',0,cycle) : sheet('builder_work_site_s64',row,cycle);
@@ -1279,25 +1388,18 @@ function actorPose(a: Agent, preview: boolean) {
           return row === 2
             ? sheet(available('carrier_work_v8_s64') ? 'carrier_work_v8_s64' : 'builder_work_site_s64', row === 2 && available('carrier_work_v8_s64') ? 1 : 2, cycle)
             : sheet('farmer_work_hoe_s64', 2, cycle);
-        if (key === 'pigkeeper_work_v12_s64' && !available(key))
-          return sheet('farmer_work_hoe_s64',row,cycle);
-        return sheet(key,row,cycle);
+        if (key === 'pigkeeper_work_v12_s64' && !available(key)) {
+          const standing = idleSprite(appearance, a.row, a.flip);
+          return standing ?? { ...sheet(walkKeyFor(appearance, r), a.row, 2, 2, 8), lift };
+        }
+        return sheet(key,row,cycle,rows);
       }
     }
-    const coat = raining(a.weatherState)
-      ? (['farmer','woman','carrier','builder','crew','youth'].includes(r) ? 'villager_rain_cape_s64' : undefined)
-      : a.season !== 'winter' ? undefined
-      : ['farmer','carrier','crew','builder','teacher'].includes(r) ? 'villager_winter_male_s64'
-      : ['woman','doctor'].includes(r) ? 'villager_winter_female_s64' : undefined;
     if (work || rest) {
-      const appearance = coat === 'villager_rain_cape_s64' ? 'rain_cape'
-        : coat === 'villager_winter_male_s64' ? 'winter_male'
-        : coat === 'villager_winter_female_s64' ? 'winter_female'
-        : r;
       const standing = idleSprite(appearance, a.row, a.flip);
       if (standing) return standing;
     }
-    const sprite = sheet(coat && available(coat) ? coat : 'villager_'+r+'_s64',a.row,work || rest ? 2 : Math.floor(p)%8,2,8);
+    const sprite = sheet(walkKeyFor(appearance, r),a.row,work || rest ? 2 : Math.floor(p)%8,2,8);
     return work || rest ? { ...sprite, lift } : sprite;
   }
   if(r==='swim'||r==='chick') return sheet('animal_extras_s32',r==='swim'?1:0,cycle,3,4,r==='chick'?24:27);

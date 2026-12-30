@@ -6,7 +6,7 @@ export const NODE_ANCHORS: Record<MapNodeId, XY> = {
   hq_granary: [1800, 1005], water_reservoir: [555, 532],
   water_canal: [970, Math.round(canal(970))],
   team1_valley: [800, 2240], team2_slope: [390, 1160],
-  team3_terrace: [3500, 700], team4_forestry: [3870, 1380],
+  team3_terrace: [3500, 676], team4_forestry: [3870, 1380],
   slot_education: [790, 1185], slot_medical: [3092, 1265],
   slot_industry: [792, 1640], slot_militia: [3110, 1620],
 };
@@ -192,7 +192,8 @@ export function wet(x: number, y: number, level: number, pad = 0) {
   const [a, b] = lake(x);
   if (x >= 230 - pad && x <= 870 + pad && y >= a - pad && y <= b + pad) return true;
   if (x >= 520 - pad && x <= inlet[0] + pad && Math.abs(y - channel(x, level)) <= 12 + pad) return true;
-  if (Math.abs(x-basin.x) <= 120+pad && y >= basin.y-170-pad && y <= basin.y+pad) return true;
+  // Exclude the dry closed-sluice SW trough corner (x<=2428, y>=408) so sealing boulders/shrubs can sit cleanly in front of it.
+  if (Math.abs(x-basin.x) <= 120+pad && y >= basin.y-170-pad && y <= basin.y+pad && !(x <= 2428 && y >= 408)) return true;
   if (nearPath(x,y,basinOutflow,7+pad)) return true;
   if (((x - 520) / (89 + pad)) ** 2 + ((y - 585) / (35 + pad)) ** 2 <= 1) return true;
   if (x >= 412 - pad && x <= 567 + pad && y >= 420 - pad && y <= 590 + pad) return true;
@@ -229,45 +230,110 @@ function strip(
   });
 }
 
-// Adjacent benches share one contour. The difference between rims includes the riser.
-function benches(id:MapNodeId, limits:XY[], rim:(x:number,i:number)=>number, wall:number) {
-  limits.forEach(([left,right],i)=>fields.push({id,left,right,edges(x){
-    return [Math.round(rim(x,i)), Math.round(rim(x,i+1))-wall];
-  }}));
+// Adjacent benches share one contour with smooth elliptical end tapers matching V14 Dots boards.
+function taperedBenches(
+  id: MapNodeId,
+  limits: XY[],
+  rim: (x: number, i: number) => number,
+  wall: number,
+  taperL: number[],
+  taperR: number[],
+) {
+  limits.forEach(([left, right], i) =>
+    fields.push({
+      id,
+      left,
+      right,
+      edges(x) {
+        const a = rim(x, i);
+        const b = rim(x, i + 1) - wall;
+        const ul = (x - left) / taperL[i];
+        const ur = (right - x) / taperR[i];
+        const u = Math.min(1, Math.max(0, Math.min(ul, ur)));
+        const s = u >= 1 ? 1 : 0.14 + 0.86 * Math.sqrt(Math.max(0, 1 - (1 - u) * (1 - u)));
+        const mid = (a + b) * 0.5;
+        const halfH = (b - a) * 0.5 * s;
+        return [Math.round(mid - halfH), Math.round(mid + halfH)];
+      },
+    }),
+  );
 }
-const heights=[0,54,113,179,250,324,397,465,528];
-benches('team3_terrace',[[2630,4138],[2698,4120],[2980,4098],[3058,4135],
-  [3080,4110],[3120,4124],[3400,4088],[3440,4054]],(x,i)=>{
-  const u=(x-3580)/940;
-  return 412+heights[i]+(43+3*i)*u*u+13*Math.sin(x/146+i*.21)+6*Math.cos(x/74-i*.24);
-},24);
-benches('team2_slope',[[159,555],[172,566],[164,562],[186,552],[198,565]],
-  (x,i)=>861+i*124+.095*(x-330)+14*Math.cos(x/92+i*.41)+.00034*(x-365)**2,24);
-for(const [l,r,y,d] of [[4014,4140,1072,80],[4012,4155,1196,72],[3750,4000,1372,91],[3830,4110,1540,109]])
-  strip('team4_forestry',l,r,x=>y+16*Math.sin((x-l)/86)+.00035*(x-l-156)**2,d);
+function contourStrip(
+  id: MapNodeId,
+  left: number,
+  right: number,
+  mid: (x: number) => number,
+  depth: (x: number) => number,
+) {
+  fields.push({
+    id,
+    left,
+    right,
+    edges(x) {
+      const u = Math.max(0, Math.min(1, (x - left) / (right - left)));
+      const env = Math.pow(Math.max(0, Math.sin(Math.PI * u)), 0.52);
+      const r = depth(x) * 0.5 * env;
+      return [Math.round(mid(x) - r), Math.round(mid(x) + r)];
+    },
+  });
+}
+const t3Heights = [0, 56, 118, 186, 256, 328, 398, 464, 526];
+export const t3Limits: XY[] = [
+  [2624, 4128], [2712, 4144], [2958, 4096], [3068, 4138],
+  [3114, 4088], [3172, 4124], [3386, 4064], [3468, 4018],
+];
+export const t3TaperL = [44, 56, 62, 54, 66, 58, 52, 48];
+export const t3TaperR = [54, 48, 60, 52, 58, 50, 54, 50];
+taperedBenches(
+  'team3_terrace',
+  t3Limits,
+  (x, i) => {
+    const u = (x - 3500) / 920;
+    return 404 + t3Heights[i] + (54 + 3.8 * i) * u * u + 15 * Math.sin(x / 165 + i * 0.42) + 7 * Math.cos(x / 92 - i * 0.55);
+  },
+  20,
+  t3TaperL,
+  t3TaperR,
+);
+const t2Heights = [0, 118, 244, 376, 504, 622];
+export const t2Limits: XY[] = [[208, 534], [162, 558], [148, 566], [174, 554], [226, 544]];
+export const t2TaperL = [48, 54, 52, 48, 44];
+export const t2TaperR = [44, 48, 50, 46, 42];
+taperedBenches(
+  'team2_slope',
+  t2Limits,
+  (x, i) => {
+    const u = (x - 348) / 230;
+    return 846 + t2Heights[i] + (19 + 2.2 * i) * u * u + 0.095 * (x - 348) + 14 * Math.cos(x / 108 + i * 0.48) + 5 * Math.sin(x / 64 - i * 0.35);
+  },
+  22,
+  t2TaperL,
+  t2TaperR,
+);
+contourStrip('team4_forestry', 4008, 4152, (x) => 1076 + 10 * Math.sin((x - 4008) / 52) - 0.06 * (x - 4080), (x) => 74 + 12 * Math.sin((x - 4008) / 48));
+contourStrip('team4_forestry', 4006, 4160, (x) => 1198 + 12 * Math.cos((x - 4006) / 58) + 0.05 * (x - 4080), (x) => 70 + 10 * Math.cos((x - 4006) / 44));
+contourStrip('team4_forestry', 3748, 4008, (x) => 1370 + 16 * Math.sin((x - 3748) / 76) + 0.00028 * (x - 3880) ** 2, (x) => 88 + 14 * Math.sin((x - 3748) / 70));
+contourStrip('team4_forestry', 3824, 4118, (x) => 1542 + 15 * Math.sin((x - 3824) / 84) + 0.00025 * (x - 3970) ** 2, (x) => 98 + 16 * Math.cos((x - 3824) / 78));
 for (const [l,r] of [[35,1470],[2010,4165]])
   for (let i=0;i<5;i++)
     strip('team1_valley',l+i*10,r-i*8,
       // Keep the same southern boundary while leaving a planted levee above the first paddy.
       x=>south(x)+84+(2476-south(x))*(i+.5)/5+5*Math.sin(x/68+i),
       x=>(2476-south(x))/5-22);
-// Access paths skirt the exposed end of each riser. The first bench is entered east of the intake.
-export function terraceAccess(j:number):XY[]{
-  const path:XY[]=[[3035,725]];
-  function landing(i:number):XY{
-    const f=fields[i],x=i===0?2674:f.left-12,[a,b]=f.edges(x);
-    return [x,(a+b)/2];
-  }
-  if(j<4) for(let i=4;i>j;i--){
-    const [sx,sy]=landing(i), [tx,ty]=landing(i-1);
-    path.push([sx,sy],[sx,(sy+ty)/2],[tx,(sy+ty)/2]);
-  }
-  else for(let i=4;i<j;i++){
-    const [sx,sy]=landing(i),[tx,ty]=landing(i+1);
-    path.push([sx,sy],[sx,ty],[tx,ty]);
-  }
-  path.push(landing(j));
-  return path;
+// Natural grassy west-shoulder approach paths around house_lshape_yard_v11 into each terrace bench (no code-drawn road).
+export function terraceAccess(j: number): XY[] {
+  const landing = (i: number): XY => {
+    const f = fields[i], x = i === 0 ? 2674 : f.left - 12, [a, b] = f.edges(i === 0 ? 2674 : f.left);
+    return [x, Math.round((a + b) / 2)];
+  };
+  if (j === 4) return [[3035, 725], landing(4)];
+  if (j === 3) return [[3035, 725], [3042, 686], landing(3)];
+  if (j === 2) return [[3035, 725], [3042, 686], [3034, 636], [3002, 622], [2942, 596], landing(2)];
+  if (j === 1) return [[3035, 725], [3042, 686], [3034, 636], [3002, 622], [2932, 590], [2808, 556], [2702, 524], landing(1)];
+  if (j === 0) return [[3035, 725], [3042, 686], [3034, 636], [3002, 622], [2932, 590], [2808, 556], [2696, 520], [2684, 486], landing(0)];
+  if (j === 5) return [[3035, 725], [3092, 756], landing(5)];
+  if (j === 6) return [[3035, 725], [3092, 756], [3156, 796], [3268, 814], landing(6)];
+  return [[3035, 725], [3092, 756], [3156, 796], [3268, 814], [3376, 846], landing(7)];
 }
 export function plowing(g: GameState) {
   const rows = new Set<Field>();
@@ -395,16 +461,15 @@ for (const [id, kind, row] of [
   ['slot_militia', 'militia', 2],
 ] as const) {
   const [x, y] = NODE_ANCHORS[id];
-  link(
-    door(
-      id,
-      kind,
-      x - (kind === 'militia' ? 55 : kind === 'clinic' ? 39 : 0),
-      y - (kind === 'militia' ? 20 : kind === 'clinic' ? 18 : 5),
-    ),
-    junction(row,x-18,row===1 ? 1280 : 1660),
-    20,
-  );
+  const [dx, dy, jx] =
+    kind === 'militia'
+      ? [55, 20, 18]
+      : kind === 'clinic'
+        ? [39, 18, 18]
+        : kind === 'school'
+          ? [42, 16, 42]
+          : [36, 12, 36];
+  link(door(id, kind, x - dx, y - dy), junction(row, x - jx, row === 1 ? 1280 : 1660), 20);
 }
 junction(0,3035,872,'terraceTurn');
 junction(1,1038,1280,'schoolLane');
@@ -413,7 +478,7 @@ junction(1,1560,1272,'squareW');
 junction(1,2020,1280,'squareE');
 junction(1,2410,1280,'teaLane');
 link('square',node('speechSpot',1800,1216),12);
-link(door('hq_granary','hq',1688,995),'squareW',18,[1668,1010],[1436,1010],[1436,1272]);
+link(door('hq_granary','hq',1688,995),'squareW',18,[1668,1010],[1432,1010],[1432,1272]);
 link('squareW',node('poster',1619,1166),10,[1619,1260],[1619,1200]);
 link('schoolLane',node('schoolPoster',1038,1245),13);
 junction(2,1920,1685,'quay');
@@ -450,8 +515,8 @@ link('quay',node('NE',1928,1794),52,[1940,1748]);
 link('NE',node('SW',1619,1937),54,[1870,1824],[1740,1882],[1658,1919]);
 link('SW',node('valley',1690,2250),52,[1570,1966],[1602,2016]);
 link('valley',node('south',1715,WORLD_H),32,[1732,2420]);
-link('valley',node('paddyW',1540,2220),17);
-link('valley',node('paddyE',1870,2260),17);
+link('valley',node('paddyW',1492,2220),17);
+link('valley',node('paddyE',1990,2260),17);
 link('dam',node('canal',1100,548),14,[820,611],[976,565]);
 link('canal',ROAD_EDGES.find(e=>e.from==='door_home2')!.to,14,[892,585],[892,855]);
 link('west1',node('slopeBank',611,1110),13);
@@ -460,7 +525,7 @@ link('caneBank',node('caneTop',3988,1060),13,[3987,1150]);
 link('caneBank',node('caneBend',3704,1374),16,[3920,1282],[3714,1306]);
 link('caneBend',node('caneLower',3708,1550),15,[3690,1448],[3716,1506]);
 link('caneLower','forestry',15,[3690,1640]);
-link('SW',node('levee',1510,south(1510)+24),13,[1590,south(1590)+32]);
+link('SW',node('levee',1510,south(1510)+28),13,[1574,1962],[1546,south(1546)+34]);
 export function visibleRoad(g:GameState,e:Edge) {
   if(e.from.startsWith('door_slot_')) return isNodeVisibleOnMap(g,e.from.slice(5) as MapNodeId);
   return e.to!=='schoolPoster' || (eraFlags(g).posters && isNodeVisibleOnMap(g,'slot_education'));
