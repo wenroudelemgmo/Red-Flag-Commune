@@ -81,6 +81,7 @@ export type Agent = {
   season: GameState['season'];
   weatherState: GameState['weatherState'];
   year: number;
+  terraceRice?: boolean;
   mourning: boolean;
   climate?: NonNullable<GameState['political']>['climate'];
   breath: number;
@@ -280,6 +281,16 @@ function action(a: Agent): [string, number, number] | undefined {
   const { role, node, season } = a;
   const water = ['dam', 'levee', 'canal'].includes(node);
   const field = Boolean(plots[node]) && season !== 'winter';
+  const isRicePlot =
+    node === 'paddyW' ||
+    node === 'paddyE' ||
+    node === 'slope' ||
+    node === 'slopeBank' ||
+    (node === 'terrace' && Boolean(a.terraceRice));
+  const riceHarvest = field && season === 'autumn' && isRicePlot;
+  const atGarden = Boolean(
+    a.gardenTarget && VEGETABLE_GARDENS.some((gd) => gd.id === a.gardenTarget && gd.roadNode === node),
+  );
   const rainAppear = raining(a.weatherState) ? rainAppearance(role) : undefined;
   const isWinter = !rainAppear && season === 'winter';
   if (rainAppear) {
@@ -291,7 +302,7 @@ function action(a: Agent): [string, number, number] | undefined {
       return undefined;
     }
     if (rainAppear === 'rain_woman') {
-      if (node === 'squareW' || node === 'squareE' || node === 'square' || Boolean(a.gardenTarget))
+      if (node === 'squareW' || node === 'squareE' || node === 'square' || atGarden)
         return ['villager_rain_work_v15_s64', 0, 4];
       return undefined;
     }
@@ -301,7 +312,7 @@ function action(a: Agent): [string, number, number] | undefined {
       return undefined;
     }
     if (rainAppear === 'rain_cadre') {
-      if (node === hq || node === 'squareW' || node === 'squareE' || node === 'dam' || node === 'canal' || node === school || node === workshop)
+      if (node === hq || node === 'squareW' || node === 'squareE' || node === 'dam' || node === 'canal' || node === 'pigsty' || node === school || node === workshop)
         return ['villager_rain_work_v15_s64', 2, 4];
       return undefined;
     }
@@ -321,7 +332,7 @@ function action(a: Agent): [string, number, number] | undefined {
       return ['villager_work_missing_v14_s64', 3, 4];
     return undefined;
   }
-  if (a.gardenTarget) {
+  if (atGarden) {
     if (role === 'auntie') return ['villager_work_garden_v15_s64', 1, 4];
     if (role === 'woman') return ['villager_work_garden_v15_s64', 2, 4];
     if (role === 'grandma') return ['villager_work_garden_v15_s64', 3, 4];
@@ -342,21 +353,28 @@ function action(a: Agent): [string, number, number] | undefined {
   if (role === 'builder' && (water || a.site))
     return ['builder_work_site_s64', node === 'dam' || a.site ? 0 : 1, 3];
   if (role === 'carrier') {
-    if (field && (season === 'autumn' || season === 'summer') && (a.fieldWorker || a.index % 2 === 0))
+    if (riceHarvest && (a.fieldWorker || a.index % 2 === 0))
       return ['harvest_busy_v12_s64', 2, 3];
     return ['carrier_work_v8_s64', water || a.site || a.delivery ? 2 : node === hq || node === 'square' ? 0 : 1, 3];
   }
   if (role === 'youth' && (field || water || node === school || node === workshop || node === 'poster'))
     return ['villager_zhiqing_s64', field ? 0 : node === workshop ? 2 : 1, 3];
   if (role === 'auntie' && field)
-    return ['villager_work_missing_v14_s64', 0, 4];
+    return riceHarvest
+      ? ['villager_work_missing_v14_s64', 0, 4]
+      : ['villager_work_garden_v15_s64', 1, 4];
   if (field && role === 'youngman')
     return ['villager_work_missing_v14_s64', 1, 4];
-  if (field && role === 'woman') return ['woman_work_farm_s64', Number(season === 'autumn'), 3];
+  if (field && role === 'woman') return ['woman_work_farm_s64', Number(riceHarvest), 3];
   if (field && role === 'farmer') {
-    if ((season === 'autumn' || season === 'summer') && (a.fieldWorker || a.index % 2 === 1))
-      return ['harvest_busy_v12_s64', season === 'autumn' ? a.index % 2 : 0, 3];
-    return ['farmer_work_hoe_s64', season === 'autumn' ? 2 : season === 'spring' ? 1 : a.index % 2, 3];
+    if (riceHarvest) {
+      if (a.fieldWorker || a.index % 2 === 1)
+        return ['harvest_busy_v12_s64', a.index % 2, 3];
+      return ['farmer_work_hoe_s64', 2, 3];
+    }
+    if (isRicePlot)
+      return ['farmer_work_hoe_s64', season === 'spring' ? 1 : a.index % 2, 3];
+    return ['farmer_work_hoe_s64', 0, 3];
   }
 }
 const assemblySeats:XY[]=[[1662,1169],[1724,1178],[1781,1184],[1844,1181],[1910,1173],
@@ -407,7 +425,7 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
       y,
       speed: role==='dog' ? 26 : speed * (0.91 + random() * 0.18) * (summer ? 1.18 : 1),
       season:g.season, restPose:index%4, gathering:flags.gathering,
-      weatherState: g.weatherState, year: g.year, mourning: flags.mourning, climate: g.political?.climate,
+      weatherState: g.weatherState, year: g.year, terraceRice: g.nodes.team3_terrace.level >= 2, mourning: flags.mourning, climate: g.political?.climate,
       breath: (agents.length * 1.297) % 3.4,
       home: homes[index % homes.length],
       phase: random() * 8,
@@ -607,6 +625,7 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
         arrive(a);
         return;
       }
+      a.gardenTarget = undefined;
       a.goal = a.node === hq ? a.home : hq;
     }
     a.trips++;

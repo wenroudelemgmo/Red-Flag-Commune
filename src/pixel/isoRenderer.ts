@@ -846,7 +846,7 @@ export function crops(g: GameState) {
     const cane = f.id === 'team4_forestry',
       corn = f.id === 'team3_terrace' && g.nodes.team3_terrace.level < 2;
     const crop = cane ? 0 : seasons[g.season].rice;
-    if (crop < 0 && !corn) continue;
+    if (crop < 0) continue;
     for (let j = 0, x = f.left + 15; x < f.right - 12; x += corn ? 38 : 18, j++) {
       const [a, b] = f.edges(x);
       let row = 0;

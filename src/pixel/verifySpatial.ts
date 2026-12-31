@@ -254,6 +254,26 @@ for (const split of [false, true]) {
   }
 }
 assert(cropChecks > 0);
+// Seasonal crop consistency: winter fields are fallow except overwintering sugarcane (zero rice or corn in winter).
+for (const terraceLv of [1, 2] as const) {
+  for (const season of ['spring', 'summer', 'autumn', 'winter'] as const) {
+    const g = createInitialGameState();
+    g.season = season;
+    g.nodes.team3_terrace.level = terraceLv;
+    const list = crops(g);
+    const hasRice = list.some((c) => c.key === 'rice_sway_v5');
+    const hasCorn = list.some((c) => c.key === 'corn_sway_v6');
+    const hasCane = list.some((c) => c.key === 'sugarcane_sway_v5');
+    assert(hasCane, `${season} lv${terraceLv} sugarcane missing`);
+    if (season === 'winter') {
+      assert(!hasRice, `winter lv${terraceLv} must have zero rice`);
+      assert(!hasCorn, `winter lv${terraceLv} must have zero corn`);
+    } else {
+      assert(hasRice, `${season} lv${terraceLv} rice missing`);
+      assert.equal(hasCorn, terraceLv < 2, `${season} lv${terraceLv} corn mismatch`);
+    }
+  }
+}
 assert(grassPositions(createInitialGameState()).length >= 1200);
 
 const tracks=ROAD_EDGES.map(e=>{
@@ -1418,30 +1438,46 @@ for (const [season,weatherState] of [
         const rain = weatherState !== 'clear';
         const rainAppear = rain ? rainAppearance(role) : undefined;
         const isWinter = !rainAppear && season === 'winter';
-        for (const [node, site, gardenTarget] of [
-          ['square', false, undefined],
-          ['squareW', false, undefined],
-          ['squareE', false, undefined],
-          ['paddyW', false, undefined],
-          ['dam', false, undefined],
-          ['dam', true, undefined],
-          ['pigsty', false, undefined],
-          ['door_slot_education', false, undefined],
-          ['door_slot_industry', false, undefined],
-          ['door_slot_medical', false, undefined],
-          ['door_hq_granary', false, undefined],
-          ['barnW', false, 'gardenE' as const],
+        for (const [node, site, gardenTarget, terraceRice] of [
+          ['square', false, undefined, false],
+          ['squareW', false, undefined, false],
+          ['squareE', false, undefined, false],
+          ['paddyW', false, undefined, false],
+          ['caneBank', false, undefined, false],
+          ['terrace', false, undefined, false],
+          ['terrace', false, undefined, true],
+          ['dam', false, undefined, false],
+          ['dam', true, undefined, false],
+          ['pigsty', false, undefined, false],
+          ['door_slot_education', false, undefined, false],
+          ['door_slot_industry', false, undefined, false],
+          ['door_slot_medical', false, undefined, false],
+          ['door_hq_granary', false, undefined, false],
+          ['barnW', false, 'gardenE' as const, false],
         ] as const) {
           for (const state of ['walk','rest','work'] as const) {
-            const testA: Agent = { ...baseAgent, role, season, weatherState, node, site, gardenTarget, state, row: 0, flip: false, gathering: false };
+            const testA: Agent = { ...baseAgent, role, season, weatherState, node, site, gardenTarget, terraceRice, state, row: 0, flip: false, gathering: false };
             const p = pose(testA);
-            const tag = `${role}/${season}/${weatherState}/${node}/site=${site}/gd=${gardenTarget ?? '-'}/${state} -> ${p.key}[r${p.row},f${p.frame}]`;
+            const tag = `${role}/${season}/${weatherState}/${node}/site=${site}/gd=${gardenTarget ?? '-'}/tr=${terraceRice}/${state} -> ${p.key}[r${p.row},f${p.frame}]`;
+            const isRiceHarvestPose =
+              (p.key === 'villager_work_missing_v14_s64' && p.row === 0) ||
+              p.key === 'harvest_busy_v12_s64' ||
+              (p.key === 'woman_work_farm_s64' && p.row === 1) ||
+              (p.key === 'farmer_work_hoe_s64' && p.row === 2);
+            const expectRiceHarvestPlot =
+              !rain &&
+              season === 'autumn' &&
+              !gardenTarget &&
+              (node === 'paddyW' || (node === 'terrace' && terraceRice));
+            if (!expectRiceHarvestPlot) {
+              assert(!isRiceHarvestPose, 'out-of-season or wrong-crop rice harvest animation: ' + tag);
+            }
             if (rainAppear) {
               // Strictly forbid summer or winter walk/work sheets when wearing rain gear!
               assert(!['farmer_work_hoe_s64','woman_work_farm_s64','builder_work_site_s64','carrier_work_v8_s64','harvest_busy_v12_s64','villager_zhiqing_s64','pigkeeper_work_v12_s64','villager_work_garden_v15_s64','villager_work_village_v15_s64','villager_work_missing_v14_s64'].includes(p.key), 'rain stripped to non-rain work: ' + tag);
               if (rainAppear === 'rain_cape') {
                 if (state === 'walk') assert.equal(p.key, 'villager_rain_cape_s64', tag);
-                else if (state === 'work' && (((role === 'builder' || role === 'crew') && (node === 'dam' || site)) || (role === 'farmer' && (node === 'dam' || node === 'paddyW'))))
+                else if (state === 'work' && (((role === 'builder' || role === 'crew') && (node === 'dam' || node === 'terrace' || site)) || (role === 'farmer' && (node === 'dam' || node === 'paddyW'))))
                   assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_winter_work_extra_v14_s64', 2, 3, 4, 58], tag);
                 else assert.deepEqual([p.key, p.row, p.frame], ['villager_idle_poses_v12_s64', 2, 3], tag);
               } else {
@@ -1496,8 +1532,30 @@ for (const [season,weatherState] of [
                   assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_garden_v15_s64', 1, 4, 4, 58], tag);
                 else if (state === 'work' && node === 'square' && season === 'autumn' && !rain)
                   assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_garden_v15_s64', 0, 4, 4, 58], tag);
-                else if (state === 'work' && node === 'paddyW')
-                  assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_missing_v14_s64', 0, 4, 4, 58], tag);
+                else if (state === 'work' && (node === 'paddyW' || node === 'caneBank' || node === 'terrace'))
+                  assert.deepEqual(
+                    [p.key, p.row, p.rows, p.cols, p.foot],
+                    expectRiceHarvestPlot
+                      ? ['villager_work_missing_v14_s64', 0, 4, 4, 58]
+                      : ['villager_work_garden_v15_s64', 1, 4, 4, 58],
+                    tag,
+                  );
+              }
+              if (role === 'woman' && state === 'work' && (node === 'paddyW' || node === 'caneBank' || node === 'terrace'))
+                assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['woman_work_farm_s64', Number(expectRiceHarvestPlot), 3, 4, 58], tag);
+              if (role === 'farmer' && state === 'work' && (node === 'paddyW' || node === 'caneBank' || node === 'terrace')) {
+                if (expectRiceHarvestPlot) {
+                  assert(
+                    (p.key === 'harvest_busy_v12_s64' && (p.row === 0 || p.row === 1)) ||
+                    (p.key === 'farmer_work_hoe_s64' && p.row === 2),
+                    'autumn rice farmer should harvest: ' + tag,
+                  );
+                } else if (node === 'paddyW' || (node === 'terrace' && terraceRice)) {
+                  assert.equal(p.key, 'farmer_work_hoe_s64', tag);
+                  assert(season === 'spring' ? p.row === 1 : p.row === 0 || p.row === 1, tag);
+                } else {
+                  assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['farmer_work_hoe_s64', 0, 3, 4, 58], tag);
+                }
               }
               if (role === 'woman' && state === 'work' && gardenTarget)
                 assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_garden_v15_s64', 2, 4, 4, 58], tag);
@@ -1921,7 +1979,9 @@ for (const season of ['spring', 'summer', 'autumn'] as const) {
   const v = createVillage(g);
   let totalIn = 0, t1 = 0, t2 = 0, t3 = 0, t4 = 0, gardenSum = 0;
   let farPaddyW = false, farPaddyE = false, farTerrace = false;
+  let autumnRiceHarvestFrames = 0;
   const ticks = 1200;
+  for (const { key } of manifest) art[key] = sizes[key] as HTMLImageElement;
   for (let tick = 0; tick < ticks; tick++) {
     v.step(0.1);
     for (const a of v.agents) {
@@ -1929,6 +1989,20 @@ for (const season of ['spring', 'summer', 'autumn'] as const) {
       if (a.gardenTarget) gardenSum++;
       const f = fieldAt(a.x, a.y);
       if (!f) continue;
+      const p = pose(a);
+      const isRiceHarvestPose =
+        (p.key === 'villager_work_missing_v14_s64' && p.row === 0) ||
+        p.key === 'harvest_busy_v12_s64' ||
+        (p.key === 'woman_work_farm_s64' && p.row === 1) ||
+        (p.key === 'farmer_work_hoe_s64' && p.row === 2);
+      const fieldHasRipeRice =
+        season === 'autumn' &&
+        (f.id === 'team1_valley' || f.id === 'team2_slope' || (f.id === 'team3_terrace' && g.nodes.team3_terrace.level >= 2));
+      if (!fieldHasRipeRice) {
+        assert(!isRiceHarvestPose, `live ${season} ${f.id} illegal rice harvest pose: ${a.role} -> ${p.key}[r${p.row}]`);
+      } else if (isRiceHarvestPose) {
+        autumnRiceHarvestFrames++;
+      }
       totalIn++;
       if (f.id === 'team1_valley') {
         t1++;
@@ -1941,6 +2015,8 @@ for (const season of ['spring', 'summer', 'autumn'] as const) {
       } else if (f.id === 'team4_forestry') t4++;
     }
   }
+  for (const { key } of manifest) delete art[key];
+  if (season === 'autumn') assert(autumnRiceHarvestFrames >= 500, `autumn rice harvest animations too sparse: ${autumnRiceHarvestFrames}`);
   const m = {
     avgTotal: +(totalIn / ticks).toFixed(2),
     t1: +(t1 / ticks).toFixed(2),
