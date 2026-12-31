@@ -133,12 +133,28 @@ const v14 = {
     'villager_winter_work_extra_v14_s64',
   ],
 };
+const v15 = {
+  sprites: [
+    'villager_rain_woman_s64',
+    'villager_rain_carrier_s64',
+    'villager_rain_cadre_s64',
+    'villager_rain_doctor_s64',
+    'villager_idle_rain_v15_s64',
+    'villager_rain_work_v15_s64',
+    'villager_work_garden_v15_s64',
+    'villager_work_village_v15_s64',
+  ],
+  props: [
+    'village_gardens_v15',
+    'village_details_v15',
+  ],
+};
 export const manifest = [
   { ver: 'pixel_v5', pack: groups }, { ver: 'pixel_v6', pack: additions },
   { ver: 'pixel_v7', pack: v7 }, { ver: 'pixel_v8', pack: v8 },
   { ver: 'pixel_v9', pack: v9 }, { ver: 'pixel_v11', pack: v11 },
   { ver: 'pixel_v12', pack: v12 }, { ver: 'pixel_v13', pack: v13 },
-  { ver: 'pixel_v14', pack: v14 },
+  { ver: 'pixel_v14', pack: v14 }, { ver: 'pixel_v15', pack: v15 },
 ].flatMap(({ ver, pack }) =>
   Object.entries(pack).flatMap(([dir, keys]) =>
     keys.map((key: string) => ({ key, url: '/assets/' + ver + '/' + dir + '/' + key + '.png' })),

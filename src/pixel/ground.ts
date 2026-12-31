@@ -303,33 +303,24 @@ export function ground(g: GameState) {
     points: roadPoints(e),
     width: e.width,
   }));
-  // Softly feathered tamped-earth / gravel front yards for built public buildings (and construction pads).
+  // V15: Built public buildings sit naturally on grass & road aprons (no pale oval pads).
+  // Keep only a restrained dark earthen foundation smudge under active construction sites
+  // and wet cobbles at the industry_t1 SE waterwheel outfall.
   for (const id of ['slot_education', 'slot_medical', 'slot_industry', 'slot_militia'] as const) {
     if (!isNodeVisibleOnMap(g, id)) continue;
     const [bx, by] = NODE_ANCHORS[id];
     const n = g.nodes[id];
-    const padX = id === 'slot_education' ? bx - 22 : id === 'slot_industry' ? bx - 20 : id === 'slot_medical' ? bx - 18 : bx - 26;
-    const padY = id === 'slot_education' || id === 'slot_medical' ? by + 10 : by + 6;
-    const rx = n.underConstruction ? 116 : 84 + Math.min(2, n.level - 1) * 18;
-    const ry = n.underConstruction ? 40 : 30 + Math.min(2, n.level - 1) * 6;
-    oval(c, padX, padY, rx + 14, ry + 8, '#6f733938');
-    oval(c, padX, padY, rx + 5, ry + 3, n.underConstruction ? '#9a784666' : '#c0ad6d68');
-    oval(c, padX, padY, rx - 4, ry - 2, n.underConstruction ? '#8e6b4372' : '#cab68478');
-    c.save();
-    c.beginPath();
-    c.ellipse(padX, padY, rx - 6, ry - 3, 0, 0, Math.PI * 2);
-    c.clip();
-    c.globalAlpha = n.underConstruction ? 0.56 : 0.44;
-    c.fillStyle = dirt;
-    c.fillRect(padX - rx, padY - ry, rx * 2, ry * 2);
-    c.globalAlpha = 1;
-    for (let i = 0; i < 65; i++) {
-      const px = padX + Math.round((noise(bx + i * 13) - 0.5) * rx * 1.7);
-      const py = padY + Math.round((noise(by + i * 29) - 0.5) * ry * 1.6);
-      c.fillStyle = i % 3 ? '#7c65454a' : '#e6d8aa58';
-      c.fillRect(px, py, 2 + (i % 3), 1 + (i % 2));
+    if (n.underConstruction) {
+      const padX = bx - 12, padY = by - 6;
+      oval(c, padX, padY, 82, 22, '#5a442a46');
+      oval(c, padX, padY, 64, 16, '#48352054');
+      for (let i = 0; i < 36; i++) {
+        const px = padX + Math.round((noise(bx + i * 13) - 0.5) * 124);
+        const py = padY + Math.round((noise(by + i * 29) - 0.5) * 28);
+        c.fillStyle = i % 2 ? '#59422854' : '#73583848';
+        c.fillRect(px, py, 2 + (i % 3), 1 + (i % 2));
+      }
     }
-    c.restore();
     // Wet cobbles & damp grass around industry_t1 SE waterwheel outfall.
     if (id === 'slot_industry' && !n.underConstruction && n.level <= 1) {
       const wx = bx + 94, wy = by - 14;

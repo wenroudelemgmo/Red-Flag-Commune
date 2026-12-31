@@ -99,24 +99,93 @@ export function pointInPigstyPen(x: number, y: number, pad = 0) {
   }
   return true;
 }
-// Curated rain puddles on dirt roads, plaza margins, and yard aprons (clear of water, buildings, drying mats, fields).
-export const RAIN_PUDDLES: readonly { x: number; y: number; rx: number; ry: number }[] = [
-  { x: 1530, y: 1282, rx: 24, ry: 9 },
-  { x: 2090, y: 1280, rx: 22, ry: 8 },
-  { x: 1620, y: 1286, rx: 25, ry: 9 },
-  { x: 1965, y: 1284, rx: 24, ry: 9 },
-  { x: 1801, y: 1380, rx: 10, ry: 7 },
-  { x: 1801, y: 1198, rx: 10, ry: 7 },
-  { x: 960, y: 1282, rx: 22, ry: 8 },
-  { x: 1190, y: 1282, rx: 20, ry: 8 },
-  { x: 2350, y: 1282, rx: 22, ry: 8 },
-  { x: 2880, y: 1282, rx: 23, ry: 8 },
-  { x: 1225, y: 892, rx: 20, ry: 7 },
-  { x: 2365, y: 862, rx: 21, ry: 7 },
-  { x: 3060, y: 872, rx: 20, ry: 7 },
-  { x: 642, y: 1666, rx: 22, ry: 8 },
-  { x: 1924, y: 1696, rx: 24, ry: 9 },
-  { x: 1694, y: 2185, rx: 22, ry: 8 },
+export type RainPuddle = {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  seed: number;
+  lobeX: number;
+  lobeY: number;
+  lobeScale: number;
+  tilt: number;
+};
+// Organic, non-collinear, asymmetric rain puddles on road bends, ruts, plaza hollows, and trail depressions
+// (strictly clear of water, buildings, drying/covered mats, fields, and vegetable gardens).
+export const RAIN_PUDDLES: readonly RainPuddle[] = [
+  // West village road bends, vertical lane & courtyard drainage
+  { x: 656, y: 856, rx: 16, ry: 6, seed: 11, lobeX: 0.42, lobeY: 0.18, lobeScale: 0.56, tilt: -0.14 },
+  { x: 602, y: 1352, rx: 15, ry: 6, seed: 23, lobeX: -0.36, lobeY: 0.22, lobeScale: 0.54, tilt: 0.13 },
+  { x: 1104, y: 1295, rx: 14, ry: 5, seed: 37, lobeX: 0.38, lobeY: -0.22, lobeScale: 0.52, tilt: -0.11 },
+  { x: 1246, y: 896, rx: 21, ry: 7, seed: 41, lobeX: -0.36, lobeY: 0.25, lobeScale: 0.58, tilt: 0.16 },
+  { x: 642, y: 1669, rx: 32, ry: 10, seed: 53, lobeX: 0.44, lobeY: -0.16, lobeScale: 0.64, tilt: -0.09 },
+  // Asymmetric plaza stone depressions (strictly clear of DRYING_MATS & COVERED_MATS)
+  { x: 1506, y: 1264, rx: 24, ry: 7, seed: 67, lobeX: 0.40, lobeY: 0.16, lobeScale: 0.52, tilt: 0.11 },
+  { x: 1696, y: 1285, rx: 29, ry: 7, seed: 79, lobeX: -0.38, lobeY: -0.14, lobeScale: 0.50, tilt: -0.06 },
+  { x: 1800, y: 1384, rx: 11, ry: 5, seed: 89, lobeX: 0.10, lobeY: 0.20, lobeScale: 0.30, tilt: 0.12 },
+  { x: 1801, y: 1152, rx: 11, ry: 4, seed: 97, lobeX: -0.12, lobeY: 0.18, lobeScale: 0.30, tilt: -0.12 },
+  { x: 2048, y: 1273, rx: 22, ry: 7, seed: 109, lobeX: 0.36, lobeY: -0.14, lobeScale: 0.50, tilt: 0.10 },
+  // East village lanes & courtyard drainage
+  { x: 2472, y: 1514, rx: 27, ry: 9, seed: 127, lobeX: -0.44, lobeY: 0.16, lobeScale: 0.61, tilt: -0.08 },
+  { x: 2418, y: 866, rx: 19, ry: 6, seed: 139, lobeX: 0.38, lobeY: 0.24, lobeScale: 0.54, tilt: 0.15 },
+  { x: 3356, y: 1316, rx: 18, ry: 7, seed: 151, lobeX: -0.34, lobeY: -0.18, lobeScale: 0.52, tilt: 0.08 },
+  { x: 3142, y: 874, rx: 17, ry: 6, seed: 163, lobeX: 0.44, lobeY: 0.18, lobeScale: 0.52, tilt: -0.12 },
+  // Canal / reservoir dirt road turn
+  { x: 964, y: 584, rx: 22, ry: 7, seed: 179, lobeX: -0.38, lobeY: 0.20, lobeScale: 0.57, tilt: -0.17 },
+  // Bridge approach & muddy pigsty lane rut
+  { x: 1938, y: 1704, rx: 29, ry: 10, seed: 193, lobeX: 0.42, lobeY: -0.22, lobeScale: 0.59, tilt: 0.14 },
+  { x: 2610, y: 1816, rx: 19, ry: 6, seed: 211, lobeX: -0.36, lobeY: 0.16, lobeScale: 0.52, tilt: -0.10 },
+  // South valley road wheel rut & east forestry path hollow
+  { x: 1686, y: 2188, rx: 35, ry: 12, seed: 229, lobeX: 0.40, lobeY: 0.16, lobeScale: 0.60, tilt: 0.09 },
+  { x: 3632, y: 1656, rx: 15, ry: 5, seed: 241, lobeX: -0.36, lobeY: -0.24, lobeScale: 0.54, tilt: -0.16 },
+];
+export type VegetableGarden = {
+  id: 'gardenW' | 'gardenE' | 'gardenN';
+  x: number;
+  y: number;
+  key: 'village_gardens_v15' | 'village_details_v11';
+  w: number;
+  h: number;
+  roadNode: string;
+  approach: XY[];
+  tendingSpots: XY[];
+};
+// Single source of truth for the 3 large native-resolution (scale 1.0) collective vegetable gardens
+// and their natural grass tending approaches (no extra dirt roads drawn).
+export const VEGETABLE_GARDENS: readonly VegetableGarden[] = [
+  {
+    id: 'gardenW',
+    x: 3204,
+    y: 1796,
+    key: 'village_gardens_v15',
+    w: 90,
+    h: 112,
+    roadNode: 'east2',
+    approach: [[3310, 1730]],
+    tendingSpots: [[3254, 1808], [3228, 1810]],
+  },
+  {
+    id: 'gardenE',
+    x: 2368,
+    y: 1424,
+    key: 'village_details_v11',
+    w: 56,
+    h: 92,
+    roadNode: 'barnW',
+    approach: [[2320, 1474]],
+    tendingSpots: [[2394, 1434], [2350, 1436]],
+  },
+  {
+    id: 'gardenN',
+    x: 3464,
+    y: 982,
+    key: 'village_details_v11',
+    w: 56,
+    h: 92,
+    roadNode: 'east0',
+    approach: [[3416, 1010]],
+    tendingSpots: [[3498, 994], [3456, 996]],
+  },
 ];
 export const ARCHES: XY[] = [[1326,574],[1474,648]];
 export function eraFlags(g: GameState) {
@@ -147,6 +216,10 @@ export function yardMode(g:GameState){
 export function pointInDryingMat(x: number, y: number, pad = 6, mats=DRYING_MATS) {
   return mats.some(m => x >= m.x - pad && x <= m.x + m.w + pad &&
     y >= m.y - pad && y <= m.y + m.h + pad);
+}
+export function pointInCoveredMat(x: number, y: number, pad = 6) {
+  return COVERED_MATS.some(m => x >= m.x - 60 - pad && x <= m.x + 60 + pad &&
+    y >= m.y - 57 - pad && y <= m.y + 3 + pad);
 }
 export const lake = (x: number): XY => {
   const u = (x - 550) / 320,

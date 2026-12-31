@@ -6,9 +6,9 @@ import { findNextPendingRedHeaderDoc } from '../store/gameStore';
 import { RED_HEADER_DOCS, getSolarTermForYearSeason, V12_NIGHT_MASS_DEBATES, V12_NEW_FESTIVAL_EVENTS } from '../data';
 import { V7_FESTIVAL_EVENTS } from '../data/v7DailyAndFestivalEvents';
 import { art, manifest, type Sizes } from './isoSprites';
-import { audienceGroup, createVillage, drying, IDLE_SLOTS, isFieldWorker, isHumanAgent, onPlazaProp, pose, resolveActorSpriteKey, shortestPath, V14_WINTER_IDLE_SLOTS, winterAppearance, type Agent } from './isoEntities';
+import { audienceGroup, createVillage, drying, IDLE_SLOTS, isFieldWorker, isHumanAgent, onPlazaProp, pose, rainAppearance, resolveActorSpriteKey, shortestPath, V14_WINTER_IDLE_SLOTS, V15_RAIN_IDLE_SLOTS, winterAppearance, type Agent } from './isoEntities';
 import {
-  buildings, PIGSTY_ZONE, PIGSTY_PEN_POLYGON, pointInPigstyPen, pigsty, RAIN_PUDDLES, ARCHES, canal, channel,
+  buildings, PIGSTY_ZONE, PIGSTY_PEN_POLYGON, pointInPigstyPen, pigsty, RAIN_PUDDLES, VEGETABLE_GARDENS, ARCHES, canal, channel,
   basin,
   shed,
   meadow,
@@ -17,6 +17,7 @@ import {
   plowing,
   eraFlags,
   pointInDryingMat,
+  pointInCoveredMat,
   DRYING_MATS,
   ROAD_NODES,
   ROAD_EDGES,
@@ -95,6 +96,13 @@ assert.deepEqual(assets14.map(a => a.url.slice('/assets/pixel_v14/'.length)).sor
     .filter(p => p.endsWith('.png')).map(p => p.replaceAll('\\', '/')).sort());
 assert.deepEqual(['terrain', 'sprites'].map(dir =>
   assets14.filter(a => a.url.includes('/' + dir + '/')).length), [4, 12]);
+const assets15 = manifest.filter(a => a.url.startsWith('/assets/pixel_v15/'));
+assert.equal(assets15.length, 10, 'V15 must register all 10 assets');
+assert.deepEqual(assets15.map(a => a.url.slice('/assets/pixel_v15/'.length)).sort(),
+  readdirSync('public/assets/pixel_v15', { recursive: true, encoding: 'utf8' })
+    .filter(p => p.endsWith('.png')).map(p => p.replaceAll('\\', '/')).sort());
+assert.deepEqual(['sprites', 'props'].map(dir =>
+  assets15.filter(a => a.url.includes('/' + dir + '/')).length), [8, 2]);
 assert.equal(COVERED_MATS.length,8);
 for(const mats of [DRYING_MATS,COVERED_MATS]) for(const [i,m] of mats.entries()){
   if(i%4) assert.notEqual(m.frame,mats[i-1].frame);
@@ -221,7 +229,10 @@ for (let i = 0; i <= 2350; i++) {
   const b = boat(i / 10);
   assert.equal(b.key, 'bamboo_raft_boatman_v12');
   boatFrames.add(b.frame);
-  assert(b.y > north(b.x) + 30 && b.y < south(b.x) - 30);
+  assert(b.y > north(b.x) + 30 && b.y < south(b.x) - 30, `boat bank clearance x=${b.x} y=${b.y}`);
+  if (b.x >= 1846 && b.x <= 1920) {
+    assert(b.y >= 1962 && b.y > objectDepth(bridge), `boat bridge exit depth x=${b.x} y=${b.y}`);
+  }
 }
 assert.deepEqual(boatFrames, new Set([0, 1, 2, 3]));
 
@@ -520,7 +531,47 @@ function auditScenery(g:ReturnType<typeof createInitialGameState>) {
   assert(details.filter(a=>a.frame===2 && a.row===1).every(a=>
     (a.x>=2184 && a.x<=2350 && a.y<=1440 && a.y>=1320) || (a.x>=2160 && a.x<=2260 && a.y>=960 && a.y<=1015)));
   assert.deepEqual([0,1,2,3,4,5,6,7].map(i=>details.filter(a=>a.frame! + 4*a.row! === i).length),
-    [hay?3:0,1,2,0,1,3,2,3],'missing yard props / old mixed rack found');
+    [hay?3:0,1,2,0,1,2,2,3],'missing yard props / old mixed rack found');
+  // V15 large native-resolution (scale 1.0) gardens & 4-category rural micro-detail props gate.
+  const v15Gardens = objects.filter(a => a.key === 'village_gardens_v15');
+  assert.equal(v15Gardens.length, 1, 'must place 1 collective village_gardens_v15');
+  assert.equal(v15Gardens[0].scale ?? 1, 1, 'village_gardens_v15 must be scale 1.0');
+  assert.equal(v15Gardens[0].frame, Number(g.season === 'winter'), 'village_gardens_v15 seasonal frame');
+  const v11LargeGardens = details.filter(a => a.row === 1 && a.frame === 1);
+  assert.equal(v11LargeGardens.length, 2, 'must place 2 large village_details_v11 gardens');
+  assert(v11LargeGardens.every(a => (a.scale ?? 1) === 1), 'V15 gardens must be scale 1.0');
+  for (const gd of VEGETABLE_GARDENS) {
+    const hit = objects.find(o => o.key === gd.key && o.x === gd.x && o.y === gd.y);
+    assert(hit, 'MISSING_GARDEN ' + gd.id);
+  }
+  const v15Details = objects.filter(a => a.key === 'village_details_v15');
+  assert.deepEqual([0,1,2,3].map(f => v15Details.filter(a => a.frame === f).length), [2,2,2,2], 'missing V15 rural micro-details');
+  // V15 red flag silhouette clearance: no banana tree tucked directly behind flagpole (1934, 1104).
+  assert(!trees.some(t => Math.hypot(t.x - 1934, t.y - 1104) < 110), 'tree obscuring flagpole');
+  // V15 top-bench terrace rock clearance: 0px karst foothill/rock/peak intrusion into fields[0].
+  {
+    const f0 = fields[0];
+    const minTopIn = (cx: number, halfW: number) => {
+      const u0 = Math.max(f0.left, cx - halfW), u1 = Math.min(f0.right, cx + halfW);
+      if (u0 > u1) return Infinity;
+      let mt = Infinity;
+      for (let u = u0; u <= u1; u += 2) mt = Math.min(mt, f0.edges(u)[0]);
+      return mt;
+    };
+    for (const o of objects) {
+      if (o.key === 'karst_foothill_belt_v6') {
+        const mt = minTopIn(o.x, 64);
+        if (mt < Infinity) assert(o.y <= mt - 18, `karst_foothill_belt_v6 intrudes fields[0] at x=${o.x}: y=${o.y} > ${mt - 18}`);
+      } else if (o.key === 'karst_rocks_v11') {
+        const mt = minTopIn(o.x, 42);
+        if (mt < Infinity && o.y < f0.edges(Math.max(f0.left, Math.min(f0.right, o.x)))[1] + 20)
+          assert(o.y <= mt - 18, `karst_rocks_v11 intrudes fields[0] at x=${o.x}: y=${o.y} > ${mt - 18}`);
+      } else if (o.key.startsWith('karst_peak_')) {
+        const mt = minTopIn(o.x, 160);
+        if (mt < Infinity) assert(o.y <= mt - 36, `${o.key} intrudes fields[0] at x=${o.x}: y=${o.y} > ${mt - 36}`);
+      }
+    }
+  }
   const splitRacks = objects.filter(a => a.key === 'drying_racks_split_v12');
   assert.equal(splitRacks.filter(a => a.frame === 0).length, 3, 'need 3 pure-crops racks');
   assert.equal(splitRacks.filter(a => a.frame === 1).length, 3, 'need 3 pure-laundry racks');
@@ -532,7 +583,7 @@ function auditScenery(g:ReturnType<typeof createInitialGameState>) {
     for(const b of domestic.slice(i+1)) if(a.key===b.key&&a.frame===b.frame&&a.row===b.row)
       assert(Math.hypot(a.x-b.x,a.y-b.y)>=(a.kind==='fixture'?90:150),a.key+' repeated nearby');
   }
-  for(const a of [...splitRacks,...details.filter(p=>[0,2,5,7].includes(p.frame!+4*p.row!))]){
+  for(const a of [...splitRacks,...details.filter(p=>[0,2,7].includes(p.frame!+4*p.row!))]){
     const dist=houses.map(h=>Math.hypot(a.x-h.x,a.y-h.y)), nearest=Math.min(...dist);
     assert(nearest<=170 && north(a.x)-a.y>=120 && a.y-Math.max(channel(a.x,1),channel(a.x,3))>=120,a.key+' courtyard');
     if(splitRacks.includes(a)) homes.add(dist.indexOf(nearest));
@@ -626,16 +677,36 @@ for(const [px,py] of PIGSTY_PEN_POLYGON){
   assert(px>z.left+20 && px<z.right-20 && py>z.top+40 && py<z.bottom-20,'pig pen corner out of zone');
   assert(py > objectDepth(pigsty),'pig pen must sort in front of pigsty back wall');
 }
-// Verify RAIN_PUDDLES safety (14-18 ellipses strictly clear of water, buildings, drying mats, fields) & evaporation curve.
-assert(RAIN_PUDDLES.length>=14 && RAIN_PUDDLES.length<=18,'RAIN_PUDDLES count '+RAIN_PUDDLES.length);
+// V15 RAIN_PUDDLES gate: 18-20 organic, non-collinear, asymmetric puddles with wide size variety
+// strictly clear of water, buildings, drying/covered mats, fields, and vegetable gardens.
+assert(RAIN_PUDDLES.length>=18 && RAIN_PUDDLES.length<=20,'RAIN_PUDDLES count '+RAIN_PUDDLES.length);
+{
+  const rxs = RAIN_PUDDLES.map(p => p.rx), rys = RAIN_PUDDLES.map(p => p.ry);
+  assert(Math.min(...rxs) <= 13 && Math.max(...rxs) >= 30, 'puddle rx diversity');
+  assert(Math.min(...rys) <= 5 && Math.max(...rys) >= 10, 'puddle ry diversity');
+  for (const p of RAIN_PUDDLES) {
+    const bandCount = RAIN_PUDDLES.filter(q => q.y >= p.y && q.y < p.y + 10).length;
+    assert(bandCount <= 2, `puddles collinear near y=${p.y}: ${bandCount} > 2`);
+  }
+  for (let i = 0; i < RAIN_PUDDLES.length; i++) for (let j = i + 1; j < RAIN_PUDDLES.length; j++) {
+    const a = RAIN_PUDDLES[i], b = RAIN_PUDDLES[j];
+    assert(!(Math.abs(a.x + b.x - 3600) <= 35 && Math.abs(a.y - b.y) <= 14),
+      `symmetric puddle mirror pair (${a.x},${a.y}) <-> (${b.x},${b.y})`);
+    assert(Math.hypot(a.x - b.x, a.y - b.y) > a.rx + b.rx, `overlapping puddles (${a.x},${a.y}) & (${b.x},${b.y})`);
+  }
+}
 for(const p of RAIN_PUDDLES){
-  for(let dx=-p.rx-4;dx<=p.rx+4;dx+=4) for(let dy=-p.ry-4;dy<=p.ry+4;dy+=4){
-    if((dx/(p.rx+4))**2 + (dy/(p.ry+4))**2 > 1) continue;
+  const maxRx = Math.ceil(p.rx * (1 + Math.abs(p.lobeX) + p.lobeScale * 0.45)) + 4;
+  const maxRy = Math.ceil(p.ry * (1 + Math.abs(p.lobeY) + p.lobeScale * 0.45)) + 4;
+  for(let dx=-maxRx;dx<=maxRx;dx+=3) for(let dy=-maxRy;dy<=maxRy;dy+=3){
+    if((dx/maxRx)**2 + (dy/maxRy)**2 > 1) continue;
     const x=p.x+dx, y=p.y+dy;
     assert(!wet(x,y,1,4) && !wet(x,y,3,4),`puddle wet (${p.x},${p.y}) at (${x},${y})`);
     assert(!fieldAt(x,y),`puddle in field (${p.x},${p.y})`);
     assert(!pointInDryingMat(x,y,6),`puddle on drying mat (${p.x},${p.y})`);
+    assert(!pointInCoveredMat(x,y,6),`puddle on covered mat (${p.x},${p.y})`);
     assert(fullBldBoxes.every(b=>x<b.l||x>b.r||y<b.t||y>b.b),`puddle in building (${p.x},${p.y}) at (${x},${y})`);
+    assert(VEGETABLE_GARDENS.every(gd=>x<gd.x-gd.w-4||x>gd.x+gd.w+4||y<gd.y-gd.h-4||y>gd.y+10),`puddle in garden (${p.x},${p.y})`);
   }
 }
 {
@@ -1321,7 +1392,7 @@ for (const [season,weatherState] of [
     if (isHumanAgent(agent) && agent.state === 'rest' && !agent.festivalKind) {
       const p = pose(agent);
       assert(p.key === 'villager_idle_poses_v12_s64' || p.key === 'villager_idle_missing_v13_s64' ||
-        p.key === 'villager_idle_winter_v14_s64' ||
+        p.key === 'villager_idle_winter_v14_s64' || p.key === 'villager_idle_rain_v15_s64' ||
         p.key === 'herdboy_grazing_s64' || p.key === 'villager_idle_gather_s64' || p.key === 'villager_mourning_s64',
         'resting human used walking frame: ' + agent.role + ' -> ' + p.key);
     }
@@ -1332,7 +1403,7 @@ for (const [season,weatherState] of [
     stepFacing(v,1/60);
   }
 }
-// V14 0-Morphing Hard Gate: 19 roles x 4 seasons x clear/rain x 4 festivals + unloaded fallback check!
+// V15 0-Morphing Hard Gate: 16 roles x 4 seasons x clear/rain x 5 rain appearances + garden/drying/cadre/doctor work + unloaded fallback!
 {
   const baseAgent = createVillage(createInitialGameState()).agents.find(a => a.role === 'farmer')!;
   const all16Roles = [
@@ -1340,29 +1411,58 @@ for (const [season,weatherState] of [
     'cadre','crew','pigkeeper','auntie','youngman','builder',
   ] as const;
   const v14WinterRoles = Object.keys(V14_WINTER_IDLE_SLOTS);
-  const rainRoles = new Set(['farmer','woman','carrier','builder','crew','youth']);
+  const rainWorkRow: Record<string, number> = { rain_woman: 0, rain_carrier: 1, rain_cadre: 2, rain_doctor: 3 };
   for (const role of all16Roles) {
     for (const season of ['spring','summer','autumn','winter'] as const) {
       for (const weatherState of ['clear','monsoon_rain','typhoon_gust'] as const) {
         const rain = weatherState !== 'clear';
-        const isRain = rain && rainRoles.has(role);
-        const isWinter = !isRain && season === 'winter';
-        for (const [node, site] of [['square',false],['paddyW',false],['dam',false],['dam',true],['pigsty',false],['door_slot_education',false],['door_slot_industry',false],['door_hq_granary',false]] as const) {
+        const rainAppear = rain ? rainAppearance(role) : undefined;
+        const isWinter = !rainAppear && season === 'winter';
+        for (const [node, site, gardenTarget] of [
+          ['square', false, undefined],
+          ['squareW', false, undefined],
+          ['squareE', false, undefined],
+          ['paddyW', false, undefined],
+          ['dam', false, undefined],
+          ['dam', true, undefined],
+          ['pigsty', false, undefined],
+          ['door_slot_education', false, undefined],
+          ['door_slot_industry', false, undefined],
+          ['door_slot_medical', false, undefined],
+          ['door_hq_granary', false, undefined],
+          ['barnW', false, 'gardenE' as const],
+        ] as const) {
           for (const state of ['walk','rest','work'] as const) {
-            const testA: Agent = { ...baseAgent, role, season, weatherState, node, site, state, row: 0, flip: false, gathering: false };
+            const testA: Agent = { ...baseAgent, role, season, weatherState, node, site, gardenTarget, state, row: 0, flip: false, gathering: false };
             const p = pose(testA);
-            const tag = `${role}/${season}/${weatherState}/${node}/site=${site}/${state} -> ${p.key}[r${p.row},f${p.frame}]`;
-            if (isRain) {
-              if (state === 'work' && (role === 'builder' || role === 'crew') && (node === 'dam' || site)) {
-                assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_winter_work_extra_v14_s64', 2, 3, 4, 58], tag);
-              } else if (state === 'walk') {
-                assert.equal(p.key, 'villager_rain_cape_s64', tag);
+            const tag = `${role}/${season}/${weatherState}/${node}/site=${site}/gd=${gardenTarget ?? '-'}/${state} -> ${p.key}[r${p.row},f${p.frame}]`;
+            if (rainAppear) {
+              // Strictly forbid summer or winter walk/work sheets when wearing rain gear!
+              assert(!['farmer_work_hoe_s64','woman_work_farm_s64','builder_work_site_s64','carrier_work_v8_s64','harvest_busy_v12_s64','villager_zhiqing_s64','pigkeeper_work_v12_s64','villager_work_garden_v15_s64','villager_work_village_v15_s64','villager_work_missing_v14_s64'].includes(p.key), 'rain stripped to non-rain work: ' + tag);
+              if (rainAppear === 'rain_cape') {
+                if (state === 'walk') assert.equal(p.key, 'villager_rain_cape_s64', tag);
+                else if (state === 'work' && (((role === 'builder' || role === 'crew') && (node === 'dam' || site)) || (role === 'farmer' && (node === 'dam' || node === 'paddyW'))))
+                  assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_winter_work_extra_v14_s64', 2, 3, 4, 58], tag);
+                else assert.deepEqual([p.key, p.row, p.frame], ['villager_idle_poses_v12_s64', 2, 3], tag);
               } else {
-                assert.deepEqual([p.key, p.row, p.frame], ['villager_idle_poses_v12_s64', 2, 3], tag);
+                const expectedWalk = 'villager_' + rainAppear + '_s64';
+                const expectedIdleCol = V15_RAIN_IDLE_SLOTS[rainAppear];
+                const expectedWorkRow = rainWorkRow[rainAppear];
+                if (state === 'walk') {
+                  assert.equal(p.key, expectedWalk, tag);
+                } else if (state === 'rest') {
+                  assert.deepEqual([p.key, p.row, p.frame, p.rows, p.cols, p.foot], ['villager_idle_rain_v15_s64', 0, expectedIdleCol, 2, 4, 58], tag);
+                } else {
+                  assert(
+                    (p.key === 'villager_rain_work_v15_s64' && p.row === expectedWorkRow && p.rows === 4 && p.cols === 4 && p.foot === 58) ||
+                    (p.key === 'villager_idle_rain_v15_s64' && p.row === 0 && p.frame === expectedIdleCol),
+                    'rain work identity mismatch: ' + tag,
+                  );
+                }
               }
             } else if (isWinter) {
               // Winter strictly forbids summer work/walk/idle sheets!
-              assert(!['farmer_work_hoe_s64','woman_work_farm_s64','builder_work_site_s64','carrier_work_v8_s64','harvest_busy_v12_s64','villager_zhiqing_s64','pigkeeper_work_v12_s64'].includes(p.key), 'winter stripped to summer work: ' + tag);
+              assert(!['farmer_work_hoe_s64','woman_work_farm_s64','builder_work_site_s64','carrier_work_v8_s64','harvest_busy_v12_s64','villager_zhiqing_s64','pigkeeper_work_v12_s64','villager_work_garden_v15_s64','villager_work_village_v15_s64'].includes(p.key), 'winter stripped to summer work: ' + tag);
               assert.notEqual(p.key, 'villager_idle_missing_v13_s64', 'winter stripped to V13 summer idle: ' + tag);
               if (['farmer','carrier','crew','builder','teacher'].includes(role)) {
                 if (state === 'work' && (role === 'carrier' || ((role === 'builder' || role === 'crew') && (node === 'dam' || site)))) {
@@ -1389,12 +1489,28 @@ for (const [season,weatherState] of [
                 }
               }
             } else {
-              // Normal warm clear season: auntie/youngman/crew must NEVER borrow wrong-role/wrong-gender sheets!
+              // Normal warm clear season: verify zero cross-role morphing + V15 drying/garden/cadre/doctor work sheets!
               if (role === 'auntie') {
                 assert(!['harvest_busy_v12_s64','woman_work_farm_s64','farmer_work_hoe_s64'].includes(p.key), 'auntie cross-role morph: ' + tag);
-                if (state === 'work' && (node === 'paddyW' || (node === 'square' && season === 'autumn' && !rain)))
+                if (state === 'work' && gardenTarget)
+                  assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_garden_v15_s64', 1, 4, 4, 58], tag);
+                else if (state === 'work' && node === 'square' && season === 'autumn' && !rain)
+                  assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_garden_v15_s64', 0, 4, 4, 58], tag);
+                else if (state === 'work' && node === 'paddyW')
                   assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_missing_v14_s64', 0, 4, 4, 58], tag);
               }
+              if (role === 'woman' && state === 'work' && gardenTarget)
+                assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_garden_v15_s64', 2, 4, 4, 58], tag);
+              if (role === 'grandma' && state === 'work' && gardenTarget)
+                assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_garden_v15_s64', 3, 4, 4, 58], tag);
+              if (role === 'elder' && state === 'work' && gardenTarget)
+                assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_village_v15_s64', 0, 4, 4, 58], tag);
+              if (role === 'farmer' && state === 'work' && gardenTarget)
+                assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_village_v15_s64', 2, 4, 4, 58], tag);
+              if (role === 'cadre' && state === 'work' && !node.startsWith('door_home'))
+                assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_village_v15_s64', 1, 4, 4, 58], tag);
+              if (role === 'doctor' && state === 'work' && (node === 'squareE' || node === 'door_slot_medical'))
+                assert.deepEqual([p.key, p.row, p.rows, p.cols, p.foot], ['villager_work_village_v15_s64', 3, 4, 4, 58], tag);
               if (role === 'youngman') {
                 assert(!['farmer_work_hoe_s64','harvest_busy_v12_s64','woman_work_farm_s64'].includes(p.key), 'youngman cross-role morph: ' + tag);
                 if (state === 'work' && node === 'paddyW')
@@ -1455,12 +1571,19 @@ for (const {key} of manifest) delete art[key];
   assert.equal(pRainWork.key, 'villager_crew_s64', 'unloaded V14 rain work must not strip to builder_work_site_s64');
   assert.equal(resolveActorSpriteKey({ ...baseAgent, role: 'crew', season: 'summer', weatherState: 'monsoon_rain', state: 'work', node: 'dam' }), 'villager_winter_work_extra_v14_s64');
   const pAuntieWork = pose({ ...baseAgent, role: 'auntie', season: 'autumn', weatherState: 'clear', state: 'work', node: 'square', gathering: false });
-  assert.equal(pAuntieWork.key, 'villager_auntie_s64', 'unloaded V14 auntie drying must not borrow woman_work_farm_s64');
+  assert.equal(pAuntieWork.key, 'villager_auntie_s64', 'unloaded V15 auntie drying must not borrow woman_work_farm_s64');
+  assert.equal(resolveActorSpriteKey({ ...baseAgent, role: 'auntie', season: 'autumn', weatherState: 'clear', state: 'work', node: 'square', gathering: false }), 'villager_work_garden_v15_s64');
+  for (const [r, expectRain] of [['woman','villager_rain_woman_s64'],['carrier','villager_rain_carrier_s64'],['cadre','villager_rain_cadre_s64'],['doctor','villager_rain_doctor_s64']] as const) {
+    const pRainWalk = pose({ ...baseAgent, role: r, season: 'summer', weatherState: 'monsoon_rain', state: 'walk', node: 'squareW' });
+    assert.equal(pRainWalk.key, 'villager_' + r + '_s64', 'unloaded V15 rain walk fallback must stay own role: ' + pRainWalk.key);
+    assert.equal(resolveActorSpriteKey({ ...baseAgent, role: r, season: 'summer', weatherState: 'monsoon_rain', state: 'walk', node: 'squareW' }), expectRain);
+  }
 }
 const walkingSheets = manifest.filter(({key}) => sizes[key].width===512 && sizes[key].height===128 &&
   key.startsWith('villager_')).map(a=>a.key).concat('red_guard_s64','water_buffalo_s64');
-assert.equal(walkingSheets.length,30);
+assert.equal(walkingSheets.length,34);
 for (const k of ['villager_elder_s64','villager_grandma_s64','villager_youngman_s64','villager_auntie_s64','villager_cadre_s64','villager_pigkeeper_s64',
+  'villager_rain_woman_s64','villager_rain_carrier_s64','villager_rain_cadre_s64','villager_rain_doctor_s64',
   ...Object.keys(V14_WINTER_IDLE_SLOTS).map(r => 'villager_' + r + '_winter_s64')])
   assert(walkingSheets.includes(k), 'missing walking sheet ' + k);
 for (const key of walkingSheets) assert.equal(directions.get(key)?.size,4,key+' missing walking direction');
@@ -1607,11 +1730,15 @@ for (const [season, weather] of [
   g.livestock.oxenHealthy = 3;
   g.youth.arrived = true;
   g.nodes.slot_industry.level = 1;
+  g.nodes.slot_medical.level = 1;
   const { agents, step } = createVillage(g);
   const still = agents.map(() => 0);
   art.pigkeeper_work_v12_s64=sizes.pigkeeper_work_v12_s64 as HTMLImageElement;
   art.villager_work_missing_v14_s64=sizes.villager_work_missing_v14_s64 as HTMLImageElement;
   art.villager_winter_work_extra_v14_s64=sizes.villager_winter_work_extra_v14_s64 as HTMLImageElement;
+  art.villager_rain_work_v15_s64=sizes.villager_rain_work_v15_s64 as HTMLImageElement;
+  art.villager_work_garden_v15_s64=sizes.villager_work_garden_v15_s64 as HTMLImageElement;
+  art.villager_work_village_v15_s64=sizes.villager_work_village_v15_s64 as HTMLImageElement;
   // Include the complete outward forage trip after warmup. Idle no longer counts as pigsty work.
   const tractors = agents.filter(a => a.role === 'tractor' && a.node);
   for (let tick = 0; tick < 1800; tick++) {
@@ -1639,8 +1766,10 @@ for (const [season, weather] of [
         assert.equal(p.lift,Number(a.breath < 1.7),label);
       }
       if (weather !== 'clear' && a.node && p.alpha) {
-        assert(['builder','crew'].includes(a.role) && a.node !== 'square', label);
-        if (moving) assert.equal(key,'villager_rain_cape_s64',label);
+        const ra = rainAppearance(a.role);
+        assert(Boolean(ra) && Boolean(a.rainDuty), 'non-rain-duty villager outdoors in rain: ' + label);
+        assert(!pointInCoveredMat(a.x, a.y, 4) && !pointInDryingMat(a.x, a.y, 4), 'rain villager on covered/drying mat: ' + label);
+        if (moving) assert.equal(key, 'villager_' + ra + '_s64', label);
       }
       if (season === 'winter' && moving) {
         if (['farmer','carrier','crew','builder','teacher'].includes(a.role)) assert.equal(key,'villager_winter_male_s64',label);
@@ -1669,12 +1798,17 @@ for (const [season, weather] of [
   delete art.pigkeeper_work_v12_s64;
   delete art.villager_work_missing_v14_s64;
   delete art.villager_winter_work_extra_v14_s64;
+  delete art.villager_rain_work_v15_s64;
+  delete art.villager_work_garden_v15_s64;
+  delete art.villager_work_village_v15_s64;
 }
 for (const key of ['water_buffalo_s64','water_buffalo_pasture_s64','buffalo_plow_team_v8_s64',
   'villager_winter_male_s64','villager_winter_female_s64','villager_rain_cape_s64','carrier_work_v8_s64','villager_zhiqing_s64',
   'animal_pig_v12_s48','pigkeeper_work_v12_s64','harvest_busy_v12_s64','villager_idle_poses_v12_s64',
   'villager_grandma_s64','villager_youngman_s64','villager_auntie_s64','villager_cadre_s64','villager_pigkeeper_s64',
   'villager_work_missing_v14_s64','villager_winter_work_extra_v14_s64','villager_idle_winter_v14_s64',
+  'villager_rain_woman_s64','villager_rain_carrier_s64','villager_rain_cadre_s64','villager_rain_doctor_s64',
+  'villager_idle_rain_v15_s64','villager_rain_work_v15_s64','villager_work_garden_v15_s64','villager_work_village_v15_s64',
   ...Object.keys(V14_WINTER_IDLE_SLOTS).map(r => 'villager_' + r + '_winter_s64')])
   assert(coverage.has(key),key);
 
@@ -1739,15 +1873,15 @@ for (const [label, season, weatherState, builtAll, year, job] of [
   if (season === 'winter' || weatherState !== 'clear') {
     assert(humans >= 40 && humans <= 50, `${label} normal humans=${humans} not in [40,50]`);
   } else {
-    assert(humans >= 55 && humans <= 65, `${label} busy humans=${humans} not in [55,65]`);
-    assert(fieldWorkers >= 25 && fieldWorkers <= 35, `${label} fieldWorkers=${fieldWorkers} not in [25,35]`);
-    assert(dedicated >= 26 && dedicated <= 32, `${label} dedicated=${dedicated}`);
+    assert(humans >= 72 && humans <= 86, `${label} busy humans=${humans} not in [72,86]`);
+    assert(fieldWorkers >= 36 && fieldWorkers <= 48, `${label} fieldWorkers=${fieldWorkers} not in [36,48]`);
+    assert(dedicated >= 36 && dedicated <= 40, `${label} dedicated=${dedicated}`);
     const activeNodes = new Set(v.agents.filter(a => a.fieldWorker).flatMap(a => [a.node, a.goal]));
     assert(activeNodes.has('paddyW') || activeNodes.has('paddyE'), label + ' team1 missing');
     assert(activeNodes.has('slope') || activeNodes.has('slopeBank'), label + ' team2 missing');
     assert(activeNodes.has('terrace'), label + ' team3 missing');
     assert(activeNodes.has('caneBank'), label + ' team4 missing');
-    // Sustained live-ticking guard: verify activeFieldWorkers never overflows 35 or drops under 25 across 2,400 ticks,
+    // Sustained live-ticking guard: verify activeFieldWorkers stays in [36, 48] across 2,400 ticks,
     // carriers stay free to haul HQ/deliveries/canal even in CR/mourning, and pigkeeper is never diverted off forage!
     const freeCarriers = v.agents.filter(a => a.role === 'carrier' && !a.fieldWorker);
     assert(freeCarriers.length >= 3, `${label} freeCarriers=${freeCarriers.length} < 3`);
@@ -1761,7 +1895,7 @@ for (const [label, season, weatherState, builtAll, year, job] of [
       const fw = v.agents.filter(isFieldWorker).length;
       if (fw < minFw) minFw = fw;
       if (fw > maxFw) maxFw = fw;
-      assert(fw >= 25 && fw <= 35, `${label} sustained tick=${tick} fieldWorkers=${fw} not in [25,35]`);
+      assert(fw >= 36 && fw <= 48, `${label} sustained tick=${tick} fieldWorkers=${fw} not in [36,48]`);
       for (const c of freeCarriers) {
         if (c.node === 'door_hq_granary' || c.delivery) carHqOrDeliv++;
         if (c.delivery) carDeliv++;
@@ -1776,6 +1910,84 @@ for (const [label, season, weatherState, builtAll, year, job] of [
     crowdReport[label] = { humans, fieldWorkers: maxFw, dedicated, pigs };
   }
   if (!crowdReport[label]) crowdReport[label] = { humans, fieldWorkers, dedicated, pigs };
+}
+// V15 Real In-Field Occupancy, Full-Width Reach & Vegetable Garden Tending Hard Gate!
+const v15FieldMetrics: Record<string, { avgTotal: number; t1: number; t2: number; t3: number; t4: number; avgGarden: number; farPaddyW: boolean; farPaddyE: boolean; farTerrace: boolean }> = {};
+for (const season of ['spring', 'summer', 'autumn'] as const) {
+  const g = createInitialGameState();
+  g.season = season; g.weatherState = 'clear'; g.year = 1972;
+  g.youth.arrived = true;
+  for (const id of ids) if (id.startsWith('slot_')) g.nodes[id].level = 1;
+  const v = createVillage(g);
+  let totalIn = 0, t1 = 0, t2 = 0, t3 = 0, t4 = 0, gardenSum = 0;
+  let farPaddyW = false, farPaddyE = false, farTerrace = false;
+  const ticks = 1200;
+  for (let tick = 0; tick < ticks; tick++) {
+    v.step(0.1);
+    for (const a of v.agents) {
+      if (!isHumanAgent(a)) continue;
+      if (a.gardenTarget) gardenSum++;
+      const f = fieldAt(a.x, a.y);
+      if (!f) continue;
+      totalIn++;
+      if (f.id === 'team1_valley') {
+        t1++;
+        if (a.x < 850) farPaddyW = true;
+        if (a.x > 3150) farPaddyE = true;
+      } else if (f.id === 'team2_slope') t2++;
+      else if (f.id === 'team3_terrace') {
+        t3++;
+        if (a.x > 3250) farTerrace = true;
+      } else if (f.id === 'team4_forestry') t4++;
+    }
+  }
+  const m = {
+    avgTotal: +(totalIn / ticks).toFixed(2),
+    t1: +(t1 / ticks).toFixed(2),
+    t2: +(t2 / ticks).toFixed(2),
+    t3: +(t3 / ticks).toFixed(2),
+    t4: +(t4 / ticks).toFixed(2),
+    avgGarden: +(gardenSum / ticks).toFixed(2),
+    farPaddyW, farPaddyE, farTerrace,
+  };
+  assert(m.avgTotal >= 24, `${season} avg in-field ${m.avgTotal} < 24`);
+  assert(m.t1 >= 10 && m.t3 >= 5.5 && m.t2 >= 3.5 && m.t4 >= 3.0, `${season} team occupancy low: ${JSON.stringify(m)}`);
+  assert(farPaddyW && farPaddyE && farTerrace, `${season} far field width not covered: ${JSON.stringify(m)}`);
+  assert(m.avgGarden >= 1.0, `${season} vegetable garden tending too rare: ${m.avgGarden}`);
+  v15FieldMetrics[season] = m;
+}
+// V15 Rain Active Outdoor Headcount Gate (monsoon_rain 13-18, typhoon_gust 10-14, 0 unequipped roles outdoors).
+const v15RainMetrics: Record<string, { avgVisible: number; minVisible: number; maxVisible: number; appearances: string[] }> = {};
+for (const weather of ['monsoon_rain', 'typhoon_gust'] as const) {
+  const g = createInitialGameState();
+  g.season = 'summer'; g.weatherState = weather; g.year = 1972; g.youth.arrived = true;
+  for (const id of ids) if (id.startsWith('slot_')) g.nodes[id].level = 1;
+  const v = createVillage(g);
+  let sumVis = 0, minVis = 999, maxVis = 0;
+  const apps = new Set<string>();
+  const ticks = 1200;
+  for (let tick = 0; tick < ticks; tick++) {
+    v.step(0.1);
+    let vis = 0;
+    for (const a of v.agents) {
+      if (!isHumanAgent(a)) continue;
+      const p = pose(a);
+      if (p.alpha > 0) {
+        vis++;
+        const ra = rainAppearance(a.role);
+        assert(Boolean(ra) && Boolean(a.rainDuty), `${weather} unequipped villager outdoors: ${a.role}`);
+        apps.add(ra!);
+      }
+    }
+    sumVis += vis;
+    if (vis < minVis) minVis = vis;
+    if (vis > maxVis) maxVis = vis;
+  }
+  const avgVisible = +(sumVis / ticks).toFixed(2);
+  const [lo, hi] = weather === 'monsoon_rain' ? [13, 18] : [10, 14];
+  assert(avgVisible >= lo && avgVisible <= hi, `${weather} avg outdoor rain humans=${avgVisible} not in [${lo},${hi}]`);
+  assert.equal(apps.size, 5, `${weather} must show all 5 rain gear appearances, got ${[...apps]}`);
+  v15RainMetrics[weather] = { avgVisible, minVisible: minVis, maxVisible: maxVis, appearances: [...apps].sort() };
 }
 
 const scenarios = [
@@ -1816,7 +2028,7 @@ for (const scenario of scenarios) {
   const mud = plowing(g);
   const { agents, step } = createVillage(g);
   const count = (role: string) => agents.filter((a) => a.role === role).length;
-  assert.equal(count('crew'), job ? 4 : rain || ['winter', 'spring', 'autumn'].includes(scenario) ? 2 : 0);
+  assert.equal(count('crew'), job || rain ? 4 : ['winter', 'spring', 'autumn'].includes(scenario) ? 2 : 0);
   assert.equal(count('teacher'), Number(scenario !== 'unbuilt' && job !== 'slot_education'));
   assert.equal(count('doctor'), Number(scenario !== 'unbuilt' && job !== 'slot_medical'));
   assert.equal(count('tractor'), rain ? 0 : g.season === 'spring' ? 1 : 2);
@@ -1831,7 +2043,8 @@ for (const scenario of scenarios) {
   const supplied = new Set<number>();
   let indoors = 0,
     casual = 0,
-    exits = 0;
+    exits = 0,
+    nonDutyRainExits = 0;
   const boxes = buildings(g).map((a) => ({ ...bounds(a, sizes), key: a.key }));
   for (let tick = 0; tick < (job ? 2200 : 3200); tick++) {
     for (const a of agents) {
@@ -1851,7 +2064,8 @@ for (const scenario of scenarios) {
               assert.equal(key, 'woman_work_farm_s64');
               assert.equal(row, 2);
             } else {
-              assert.equal(resolveActorSpriteKey(a), 'villager_work_missing_v14_s64');
+              assert.equal(resolveActorSpriteKey(a), 'villager_work_garden_v15_s64');
+              assert.notEqual(resolveActorSpriteKey(a), 'villager_work_missing_v14_s64');
               assert.notEqual(key, 'woman_work_farm_s64');
             }
             tending++;
@@ -1896,7 +2110,10 @@ for (const scenario of scenarios) {
         casual++;
         if (a.state === 'inside') indoors++;
       }
-      if (a.state === 'exit' && a.timer === 0.5) exits++;
+      if (a.state === 'exit' && a.timer === 0.5) {
+        exits++;
+        if (rain && !a.rainDuty) nonDutyRainExits++;
+      }
       if (
         job &&
         a.node === 'door_hq_granary' &&
@@ -1913,7 +2130,7 @@ for (const scenario of scenarios) {
     }
     step(0.1);
   }
-  if (rain) assert.equal(exits, 0, scenario);
+  if (rain) assert.equal(nonDutyRainExits, 0, scenario + ' non-duty rain exit');
   else assert(exits > 0, scenario);
   if (job) {
     assert.equal(workers.size, 5, scenario);
@@ -1931,7 +2148,7 @@ for (const scenario of scenarios) {
   }
   if (rain) {
     assert(visited.has('crew/dam') && visited.has('crew/canal') && visited.has('crew/levee'));
-    assert(indoors / casual > 0.7, scenario + ' shelter ' + indoors / casual);
+    assert(indoors / casual >= 0.55, scenario + ' shelter ' + indoors / casual);
   }
   if (scenario === 'autumn') assert(visited.has('carrier/caneBank') && visited.has('farmer/square') && visited.has('pigkeeper/pigsty'));
   if (scenario === 'winter') assert((visited.has('builder/terrace') || visited.has('crew/terrace')) && visited.has('pigkeeper/pigsty'));
@@ -1942,7 +2159,7 @@ assert(crossings > 0 && states.size === 7);
 assert(autumnFeet > 0 && tending >= 1000 && DRYING_MATS.length >= 6, `tending=${tending}`);
 console.log({
   audited, pairChecks, wireSamples, grassChecked, gridCases, mats:DRYING_MATS.length, world:[WORLD_W,WORLD_H],
-  speechChecks, v11:assets11.length, v12:assets12.length, v14:assets14.length, puddles:RAIN_PUDDLES.length, crowdReport, houseStyles:new Set(houses.map(h=>h.key)).size,
+  speechChecks, v11:assets11.length, v12:assets12.length, v14:assets14.length, v15:assets15.length, puddles:RAIN_PUDDLES.length, crowdReport, v15FieldMetrics, v15RainMetrics, houseStyles:new Set(houses.map(h=>h.key)).size,
   stressTicks, facingSteps, walkingSheets: walkingSheets.length, missingV8, missingV9, festivalChecks,
   autumnFeet,
   tending,

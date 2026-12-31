@@ -3,7 +3,7 @@ import { art, cell, type Sizes } from './isoSprites';
 import { BUILDING_LIGHTS, drawBuildingWindowLights, phaseColor, smoothstep, lampGain, targetPhase, type LightEmitter } from './buildingLights';
 import { noise, seasons } from './isoPalette';
 import {
-  buildings, houses, shed, pigsty, meadow, ARCHES, PIGSTY_ZONE, DRYING_MATS, RAIN_PUDDLES,
+  buildings, houses, shed, pigsty, meadow, ARCHES, PIGSTY_ZONE, DRYING_MATS, RAIN_PUDDLES, VEGETABLE_GARDENS,
   WORLD_W,
   north,
   south,
@@ -303,6 +303,9 @@ const plazaV13Visual:[number,number][] = [
   [40,36],[53,76],[33,31],[54,70],
   [48,78],[28,63],[34,50],[40,24],
 ];
+const detailV15Visual:[number,number][] = [
+  [52,70],[54,72],[57,75],[57,84],
+];
 export function footprint(a:Vertical):[number,number,Kind] | undefined {
   if(a.scale && a.scale!==1){
     const [w,h,k]=footprint({...a,scale:1})!;
@@ -328,6 +331,13 @@ export function footprint(a:Vertical):[number,number,Kind] | undefined {
   }
   if(a.key==='village_details_v11') {
     const [w,h]=detailVisual[idx]??[54,90];
+    return [w,h,a.kind??'detail'];
+  }
+  if(a.key==='village_gardens_v15') {
+    return [90,112,a.kind??'detail'];
+  }
+  if(a.key==='village_details_v15') {
+    const [w,h]=detailV15Visual[a.frame??0]??[54,76];
     return [w,h,a.kind??'detail'];
   }
   if(a.key==='drying_racks_split_v12') {
@@ -477,7 +487,7 @@ export function scenery(g: GameState) {
   if(grid.length) prop(...transformer,3,0,'era_noticeboards_v11');
   if(flags.posters && isNodeVisibleOnMap(g,'slot_education')) prop(1038,1172,1,0,'plaza_landmarks_v11','fixture');
   prop(1070,1050,1,0,'village_details_v11','detail',36);
-  prop(2445,1385,0,1,'village_details_v11','detail',36);
+  prop(2484,1385,0,1,'village_details_v11','detail',36);
   // Pigweed chopping block, green fodder basket, and wooden bucket outside the collective pigsty pen.
   prop(3023,1784,3,1,'event_plaza_props_v13','detail');
   place({key:'prop_loudspeaker_v5',x:flags.memorialScene?1488:1498,y:1104});
@@ -504,6 +514,14 @@ export function scenery(g: GameState) {
   if(g.nodes.water_canal.level>=3) for(const [x,y] of ARCHES)
     objects.push({key:'aqueduct_arch_v5',x,y,flip:true,id:'water_canal'});
   const hillLimit=(x:number)=>Math.min(435,244+Math.max(0,Math.abs(x-2390)-270)*.56);
+  const f0 = fields[0];
+  const f0MinTop = (cx: number, halfW: number) => {
+    const u0 = Math.max(f0.left, cx - halfW), u1 = Math.min(f0.right, cx + halfW);
+    if (u0 > u1) return Infinity;
+    let mt = Infinity;
+    for (let u = u0; u <= u1; u += 2) mt = Math.min(mt, f0.edges(u)[0]);
+    return mt;
+  };
   for (let i = 0; i < 56; i++) {
     const x = (i % 28) * 157 - 35 + Math.round(noise(i) * 50);
     const y = Math.round(
@@ -511,7 +529,7 @@ export function scenery(g: GameState) {
     );
     objects.push({
       x,
-      y: Math.min(y,Math.round(hillLimit(x))-31),
+      y: Math.min(y, Math.round(hillLimit(x)) - 31, f0MinTop(x, 160) - 42),
       key: ['karst_peak_1_v5', 'karst_peak_2_v5', 'karst_peak_3_v6'][i % 3],
       mist: i < 28 ? 0.55 : 0.06,
       flip: i % 2 === 1,
@@ -534,7 +552,7 @@ export function scenery(g: GameState) {
     objects.push({
       key: 'karst_foothill_belt_v6',
       x,
-      y: Math.min(y, x < 980 ? 208 : 450),
+      y: Math.min(y, x < 980 ? 208 : 450, f0MinTop(x, 64) - 22),
       frame: Math.floor(noise(x + 33) * 3),
     });
   }
@@ -550,14 +568,35 @@ export function scenery(g: GameState) {
     [1146,1220,.7,1,0,true],
   ] as const)
     place({x,y,scale,frame,row:0,flip,key:'drying_racks_split_v12'},r);
-  for(const [x,y,scale,index] of [[1148,962,.55,5],[1330,963,.56,5],[2335,1230,.56,5],
+  for(const [x,y,scale,index] of [
     [2479,1175,.56,7],[993,995,.56,7],[1498,955,.56,7],[2220,1220,.56,2],[2568,976,.56,2],
     [3679,1236,.56,0],[996,1615,.56,0],[2449,1232,.5,0]])
     if(index || dryAutumn) place({x,y,scale,key:'village_details_v11',frame:index%4,row:index>>2});
-  for(const [x,y,flip] of [[2298,1372,false],[2210,984,true]] as const)
+  for(const [x,y,flip] of [[2252,1372,false],[2210,984,true]] as const)
     place({x,y,frame:2,row:1,flip,key:'village_details_v11',kind:y>1200?'fixture':'detail',scale:.76},24);
   if(dryAutumn && !flags.mourning && !flags.festival && !flags.nightDebate && !flags.finalAssembly)
-    prop(2204,1420,2,1,'event_plaza_props_v13','fixture',48);
+    prop(2196,1432,2,1,'event_plaza_props_v13','fixture',48);
+  // V15: 3 large native-resolution (scale 1.0) collective vegetable gardens on spacious lawns.
+  for (const gd of VEGETABLE_GARDENS) {
+    place(
+      gd.key === 'village_gardens_v15'
+        ? { x: gd.x, y: gd.y, frame: Number(g.season === 'winter'), row: 0, key: gd.key, kind: 'detail', scale: 1 }
+        : { x: gd.x, y: gd.y, frame: 1, row: 1, key: gd.key, kind: 'detail', scale: 1 },
+    );
+  }
+  // V15: 4 categories of northern-Guangxi rural micro-detail props (stone mill, water vat, bamboo coop, farm tool rack).
+  for (const [x, y, frame] of [
+    [846, 1384, 0],
+    [3620, 1780, 0],
+    [3354, 1782, 1],
+    [2546, 1450, 1],
+    [1072, 1380, 2],
+    [3488, 1780, 2],
+    [3872, 1724, 3],
+    [1964, 2112, 3],
+  ] as const) {
+    place({ x, y, frame, row: 0, key: 'village_details_v15', kind: 'detail', scale: 0.8 }, 24);
+  }
   const clearings=['slot_education','slot_medical','slot_industry','slot_militia'] as const;
   const wild=clearings.filter(id=>!isNodeVisibleOnMap(g,id));
   for(const id of wild){
@@ -619,14 +658,14 @@ export function scenery(g: GameState) {
     place({ key: seasonalTreeKey(newTrees[sp], g.season), x, y, scale }, 36);
   }
   for(const [x,y,k,scale] of [[1356,1172,1,.72],[1344,1228,2,.72],[1293,1394,1,.72],
-    [1264,1634,0,.75],[1340,1636,8,.76],[1640,1646,2,.72],[1910,1005,1,.72],
+    [1264,1634,0,.75],[1340,1636,8,.76],[1640,1646,2,.72],[2364,1216,1,.72],
     [2100,1007,0,.74],[2360,1468,1,.72]])
     place({x,y,key:seasonalTreeKey(newTrees[k],g.season),scale},16);
   // Deterministic scatter with a fixed quota per habitat. Keep mature trees on open slopes.
   function grove(seed:number,count:number,species:number[],point:(u:number,v:number)=>XY,scale:number){
     for(let i=0,n=0;i<12000 && n<count;i++){
       const [px,py]=point(noise(i+seed),noise(i+seed+9791)),x=Math.round(px),y=Math.round(py);
-      if(villageShade(x,y) || (caneGrove(x,y)&&scale<.78)) continue;
+      if(villageShade(x,y) || (caneGrove(x,y)&&scale<.80)) continue;
       if(wild.some(id=>Math.abs(NODE_ANCHORS[id][0]-x)<=150 && Math.abs(NODE_ANCHORS[id][1]-y-90)<110)) continue;
       const k=species[(i>3000 ? n+i : n)%species.length],key=k===9?'tree_bamboo_dense_v12':seasonalTreeKey(newTrees[k],g.season);
       if(place({key,x,y,scale:scale*(.88+.12*noise(i+513))})) n++;
@@ -636,8 +675,8 @@ export function scenery(g: GameState) {
   place({x:2390,y:456,frame:2,row:0,key:'karst_rocks_v11',kind:'rock',scale:.72},0);
   place({x:2330,y:458,frame:1,row:Number(g.season==='winter'),key:'plants_variants_v12',kind:'foliage',scale:.74},12);
   grove(343,18,[4,4,9,1],(u,v)=>[80+4040*u,north(80+4040*u)-23-82*v],.78);
-  grove(2234,11,[5,3,9,7],(u,v)=>[3470+700*u,950+365*v],.84);
-  grove(411,12,[3,9,5,7],(u,v)=>[3470+700*u,1316+434*v],.825);
+  grove(2234,12,[5,3,9,7],(u,v)=>[3470+675*u,950+365*v],.84);
+  grove(411,13,[3,9,5,7],(u,v)=>[3470+675*u,1316+434*v],.825);
   grove(812,12,[2,0,8,1,7,6],(u,v)=>[1000+2100*u,600+390*v],.68);
   grove(5782,16,[7,3,8,5,9],(u,v)=>[48+949*u,460+1388*v],.69);
   grove(8993,10,[4,9,1],(u,v)=>[80+4040*u,south(80+4040*u)+44+16*v],.74);
@@ -884,6 +923,8 @@ const propSheets:Record<string,[number,number,number,Support]> = {
   drying_racks_split_v12:[2,1,118,'upright'],
   event_plaza_props_v13:[4,2,118,'base'],
   plants_variants_v12:[4,2,56,'low'],
+  village_gardens_v15:[2,1,120,'base'],
+  village_details_v15:[4,1,118,'base'],
 };
 function propFrame(a:Vertical,t:number) {
   if (a.key==='pole') return Number(isLamp(a.poleIdx));
@@ -1124,7 +1165,7 @@ function groundShadow(c:C,a:Vertical,lights:Lighting,t:number) {
   const [cols,rows,foot,kind]=config ?? [1,1,img.height,upright?'upright':'base'];
   const frame=propFrame(a,t), row=a.row??0;
   const support=key==='aqueduct_arch_v5' || key==='bridge_wide_v13' ? 'arch' : key==='village_props_v6' && row ? 'low' :
-    key==='village_details_v11' && row===1 && frame===1 ? 'upright' : kind;
+    (key==='village_details_v11' && row===1 && frame===1) || (key==='village_details_v15' && frame===3) ? 'upright' : kind;
   const {contact,cast}=cachedShadow(img,{cols,rows,foot,frame,row,flip:a.flip},support);
   const scale=key==='drying_mats_large_v13' ? .75 : a.scale??1;
   c.save();
@@ -1282,7 +1323,7 @@ function drawObject(c: C, a: Vertical, t: number, g: GameState, lights: Lighting
       c.save(); c.translate(x,y); c.scale(a.scale??1,a.scale??1); c.translate(-x,-y);
       drawLandmark(c,a,t,lights,g); c.restore(); return;
     }
-    if (/_v1[123]$/.test(key) && propSheets[key]) {
+    if (/_v1[12345]$/.test(key) && propSheets[key]) {
       const [cols,rows,foot]=propSheets[key];
       c.save(); c.translate(x,y); c.scale(a.scale??1,a.scale??1);
       cell(c,key,0,0,cols,rows,frame,a.row,a.flip,foot);
@@ -1801,7 +1842,8 @@ export function createIsoRenderer() {
       list.push({ ...actor, actor });
     }
     const sampan = boat(t);
-    if (Math.abs(sampan.x - bridge.x) < 250) drawObject(c, sampan, t, g, lights);
+    const raftUnderArch = sampan.x >= bridge.x - 250 && sampan.x < 1846;
+    if (raftUnderArch) drawObject(c, sampan, t, g, lights);
     else list.push(sampan);
     // Feet on the deck or in a gate must render above the corresponding facade.
     list.sort((a, b) => objectDepth(a) - objectDepth(b));
@@ -1815,6 +1857,24 @@ export function createIsoRenderer() {
         lights.emitters[i].haloAlpha*=lights.gain;
       }
       if (a === bridge) for (const actor of deckActors) actorShadow(c, actor, lights);
+      // Seamless left arch-lip occlusion while the raft tail slides past the west stone arch.
+      if (a === sampan && sampan.x >= 1846 && sampan.x <= 1864) {
+        const savedEmitters = lights.emitters.length;
+        c.save();
+        c.beginPath();
+        c.rect(1608, 1782, 218, 210);
+        c.rect(1826, 1782, 26, 92);
+        c.clip();
+        drawObject(c, bridge, t, g, lights);
+        for (const actor of deckActors) {
+          if (actor.x <= 1826) {
+            actorShadow(c, actor, lights);
+            drawObject(c, { ...actor, actor }, t, g, lights);
+          }
+        }
+        c.restore();
+        lights.emitters.length = savedEmitters;
+      }
     }
     drawGrid(c,g);
     atmosphere(c,g,t,left,top,w,h);

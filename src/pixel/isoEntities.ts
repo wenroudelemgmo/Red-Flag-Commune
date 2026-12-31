@@ -1,6 +1,6 @@
 import type { GameState, MapNodeId } from '../engine/types';
 import { art } from './isoSprites';
-import { DOOR_ANCHORS, activeMats, DRYING_MATS, ROAD_EDGES, ROAD_NODES, fields, north, roadPoints, eraFlags, plowing, meadow, wet, RIVERBANK_FESTIVAL, shed, buildings, bounds, pointInDryingMat, pigPenPoint, type XY } from './isoWorld';
+import { DOOR_ANCHORS, activeMats, DRYING_MATS, ROAD_EDGES, ROAD_NODES, fields, north, roadPoints, eraFlags, plowing, meadow, wet, RIVERBANK_FESTIVAL, shed, buildings, bounds, pointInDryingMat, pointInCoveredMat, pigPenPoint, VEGETABLE_GARDENS, type VegetableGarden, type XY } from './isoWorld';
 import { dimensions } from './spriteDimensions';
 
 const graph = new Map<string, Map<string, XY[]>>();
@@ -50,6 +50,13 @@ const sites: Partial<Record<MapNodeId, string>> = {
   team4_forestry: 'caneBank',
   hq_granary: 'square',
 };
+export type TeamId = 'team1' | 'team2' | 'team3' | 'team4';
+export const TEAM_NODES: Record<TeamId, string[]> = {
+  team1: ['paddyW', 'paddyE'],
+  team2: ['slope', 'slopeBank'],
+  team3: ['terrace'],
+  team4: ['caneBank'],
+};
 type State = 'walk' | 'enter' | 'inside' | 'exit' | 'work' | 'return' | 'rest';
 export type Agent = {
   role: string;
@@ -80,6 +87,9 @@ export type Agent = {
   restPose: number;
   strip?: number;
   fieldWorker?: boolean;
+  teamId?: TeamId;
+  rainDuty?: boolean;
+  gardenTarget?: VegetableGarden['id'];
   gathering?: boolean;
   festivalKind?: 'gong' | 'drum' | 'lantern' | 'clap' | 'militia' | 'tea' | 'seated_back' |
     'seated_cheer' | 'kid_cheer' | 'elder' | 'mingle' | 'zhiqing' | 'cadre_shed' | 'projectionist';
@@ -120,6 +130,12 @@ export const V14_WINTER_IDLE_SLOTS: Record<string, number> = {
   youngman: 7,
   auntie: 8,
 };
+export const V15_RAIN_IDLE_SLOTS: Record<string, number> = {
+  rain_woman: 0,
+  rain_carrier: 1,
+  rain_cadre: 2,
+  rain_doctor: 3,
+};
 export const IDLE_SLOTS: Record<string, [number, number]> = {
   farmer: [0, 0],
   woman: [0, 1],
@@ -151,7 +167,7 @@ const seatOffsets: Record<string, XY[]> = {
 // Footprints of the stage, mast, posters, loudspeaker, stone table, school poster and well.
 const obstacles = [[1800,1102,64,18],[1934,1104,40,13],[1656,1102,60,12],
   [1498,1104,32,12],[1568,1106,22,12],[2140,1106,22,12],[2056,1104,54,15],
-  [2445,1385,54,31],[1038,1172,60,15],[1070,1050,44,17]];
+  [2484,1385,54,31],[1038,1172,60,15],[1070,1050,44,17]];
 export function onPlazaProp(x: number,y: number) {
   return obstacles.some(([cx,cy,w,h]) => Math.abs(x-cx)<=w && y>=cy-h && y<=cy+5);
 }
@@ -243,8 +259,15 @@ export function drying(a: Agent) {
   return a.node === 'square' && a.season === 'autumn' && !raining(a.weatherState) &&
     !a.gathering && !a.site && (a.role === 'woman' || a.role === 'auntie');
 }
-const isRainCoatRole = (role: string) =>
-  ['farmer', 'woman', 'carrier', 'builder', 'crew', 'youth'].includes(role);
+export type RainAppearance = 'rain_cape' | 'rain_woman' | 'rain_carrier' | 'rain_cadre' | 'rain_doctor';
+export function rainAppearance(role: string): RainAppearance | undefined {
+  if (['farmer', 'builder', 'crew', 'youngman'].includes(role)) return 'rain_cape';
+  if (['woman', 'auntie'].includes(role)) return 'rain_woman';
+  if (['carrier', 'pigkeeper'].includes(role)) return 'rain_carrier';
+  if (['cadre', 'youth'].includes(role)) return 'rain_cadre';
+  if (role === 'doctor') return 'rain_doctor';
+  return undefined;
+}
 export function winterAppearance(role: string) {
   if (role === 'winter_male' || role === 'winter_female' || role.endsWith('_winter')) return role;
   if (['farmer', 'carrier', 'crew', 'builder', 'teacher'].includes(role)) return 'winter_male';
@@ -257,11 +280,36 @@ function action(a: Agent): [string, number, number] | undefined {
   const { role, node, season } = a;
   const water = ['dam', 'levee', 'canal'].includes(node);
   const field = Boolean(plots[node]) && season !== 'winter';
-  const rainCoat = raining(a.weatherState) && isRainCoatRole(role);
-  const isWinter = !rainCoat && season === 'winter';
-  if (rainCoat) {
-    if ((role === 'builder' || role === 'crew') && (water || a.site))
-      return ['villager_winter_work_extra_v14_s64', 2, 3];
+  const rainAppear = raining(a.weatherState) ? rainAppearance(role) : undefined;
+  const isWinter = !rainAppear && season === 'winter';
+  if (rainAppear) {
+    if (rainAppear === 'rain_cape') {
+      if ((role === 'builder' || role === 'crew') && (water || a.site || node === 'terrace' || node === 'slopeBank'))
+        return ['villager_winter_work_extra_v14_s64', 2, 3];
+      if (role === 'farmer' && (water || node === 'quay' || node === 'paddyW' || node === 'paddyE'))
+        return ['villager_winter_work_extra_v14_s64', 2, 3];
+      return undefined;
+    }
+    if (rainAppear === 'rain_woman') {
+      if (node === 'squareW' || node === 'squareE' || node === 'square' || Boolean(a.gardenTarget))
+        return ['villager_rain_work_v15_s64', 0, 4];
+      return undefined;
+    }
+    if (rainAppear === 'rain_carrier') {
+      if (node === hq || node === 'squareE' || node === 'squareW' || node === 'canal' || node === 'pigsty')
+        return ['villager_rain_work_v15_s64', 1, 4];
+      return undefined;
+    }
+    if (rainAppear === 'rain_cadre') {
+      if (node === hq || node === 'squareW' || node === 'squareE' || node === 'dam' || node === 'canal' || node === school || node === workshop)
+        return ['villager_rain_work_v15_s64', 2, 4];
+      return undefined;
+    }
+    if (rainAppear === 'rain_doctor') {
+      if (node === clinic || node === 'squareE')
+        return ['villager_rain_work_v15_s64', 3, 4];
+      return undefined;
+    }
     return undefined;
   }
   if (isWinter) {
@@ -273,6 +321,19 @@ function action(a: Agent): [string, number, number] | undefined {
       return ['villager_work_missing_v14_s64', 3, 4];
     return undefined;
   }
+  if (a.gardenTarget) {
+    if (role === 'auntie') return ['villager_work_garden_v15_s64', 1, 4];
+    if (role === 'woman') return ['villager_work_garden_v15_s64', 2, 4];
+    if (role === 'grandma') return ['villager_work_garden_v15_s64', 3, 4];
+    if (role === 'elder') return ['villager_work_village_v15_s64', 0, 4];
+    if (role === 'farmer') return ['villager_work_village_v15_s64', 2, 4];
+  }
+  if (role === 'auntie' && drying(a)) return ['villager_work_garden_v15_s64', 0, 4];
+  if (drying(a)) return ['woman_work_farm_s64', 2, 3];
+  if (role === 'cadre' && !node.startsWith('door_home'))
+    return ['villager_work_village_v15_s64', 1, 4];
+  if (role === 'doctor' && (node === 'squareE' || node === 'squareW' || node === 'teaLane' || node === clinic))
+    return ['villager_work_village_v15_s64', 3, 4];
   if (role === 'pigkeeper' && node === 'pigsty')
     return ['pigkeeper_work_v12_s64', (a.trips + a.index) % 2, 3];
   if (role === 'pigkeeper' && field) return ['pigkeeper_work_v12_s64', 2, 3];
@@ -287,9 +348,8 @@ function action(a: Agent): [string, number, number] | undefined {
   }
   if (role === 'youth' && (field || water || node === school || node === workshop || node === 'poster'))
     return ['villager_zhiqing_s64', field ? 0 : node === workshop ? 2 : 1, 3];
-  if (role === 'auntie' && (field || drying(a)))
+  if (role === 'auntie' && field)
     return ['villager_work_missing_v14_s64', 0, 4];
-  if (drying(a)) return ['woman_work_farm_s64', 2, 3];
   if (field && role === 'youngman')
     return ['villager_work_missing_v14_s64', 1, 4];
   if (field && role === 'woman') return ['woman_work_farm_s64', Number(season === 'autumn'), 3];
@@ -312,6 +372,7 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
     summer = g.season === 'summer',
     autumn = g.season === 'autumn';
   const rain = raining(g.weatherState);
+  const typhoon = g.weatherState === 'typhoon_gust';
   const guardDay = !flags.festival && !rain && flags.guards && g.year >= 1966 && g.year <= 1968;
   const busy = !flags.festival && !winter && !rain;
   const reform = g.year >= 1979 && g.year <= 1983 && !winter;
@@ -362,18 +423,69 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
     agents.push(a);
     return a;
   };
-  const patrol = ['dam', 'canal', ...(rain ? ['levee'] : winter ? ['terrace'] : [])];
+  const patrol = rain ? ['dam', 'canal', 'levee', 'terrace', 'slopeBank'] : ['dam', 'canal', ...(winter ? ['terrace'] : [])];
+  const selectGarden = (a: Agent, idx: number) => {
+    const gd = VEGETABLE_GARDENS[idx % VEGETABLE_GARDENS.length];
+    a.gardenTarget = gd.id;
+    return gd.roadNode;
+  };
   function destination(a: Agent) {
     const { role: r, node: n, index: i, trips: k } = a;
+    if (rain) {
+      if (!a.rainDuty) return a.home;
+      if (r === 'crew' || r === 'builder') {
+        const next = patrol[(i + k) % patrol.length];
+        return next === n ? patrol[(i + k + 1) % patrol.length] : next;
+      }
+      if (r === 'cadre') {
+        const route = [hq, 'squareW', 'dam', 'canal', 'pigsty'];
+        const next = route[(k + i) % route.length];
+        return next === n ? 'squareW' : next;
+      }
+      if (r === 'carrier') {
+        const route = [hq, 'squareE', 'canal', 'valley'];
+        const next = route[(k + i) % route.length];
+        return next === n ? hq : next;
+      }
+      if (r === 'farmer') {
+        const route = ['levee', 'quay', 'paddyW', 'paddyE'];
+        const next = route[(k + i) % route.length];
+        return next === n ? 'levee' : next;
+      }
+      if (r === 'woman' || r === 'auntie') {
+        const stop = (k + i) % 6;
+        if (stop === 3) return selectGarden(a, 0);
+        if (stop === 4) return selectGarden(a, 1);
+        const route = ['squareW', 'squareE', hq, 'squareW', 'squareE', a.home];
+        const next = route[stop];
+        return next === n ? (n === 'squareW' ? 'squareE' : 'squareW') : next;
+      }
+      if (r === 'pigkeeper') {
+        const route = ['pigsty', hq, a.home];
+        const next = route[(k + i) % route.length];
+        return next === n ? 'pigsty' : next;
+      }
+      if (r === 'doctor') {
+        const step = k % 3;
+        if (step === 0) return clinic;
+        if (step === 1) return homes[(10 + Math.floor(k / 3) * 7) % homes.length];
+        return 'squareE';
+      }
+      if (r === 'youth') {
+        const route = ['canal', hq, ...(classes ? [school] : []), ...(built('slot_industry') ? [workshop] : []), 'squareW'];
+        const next = route[(k + i) % route.length];
+        return next === n ? 'canal' : next;
+      }
+      return a.home;
+    }
     if (r === 'crew' || r === 'builder') {
       if (jobs.length && (r === 'crew' ? i <= 4 : i === 0)) {
         if (n !== hq) return hq;
         a.site = true;
         return jobs[(i + Math.floor(k / 2)) % jobs.length];
       }
-      if (rain || winter || r === 'crew') return pick(patrol.filter((v) => v !== n));
+      if (winter || r === 'crew') return pick(patrol.filter((v) => v !== n));
     }
-    if (rain) return a.home;
     if (guardDay && (r === 'child_girl' && i===5 || r==='woman' && i===20 || r==='farmer' && i===21)) {
       const errands = ['square','squareW','squareE','square',a.home];
       return errands[(k+i)%errands.length];
@@ -386,6 +498,7 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
       return forage[(k + i) % forage.length];
     }
     if (r === 'grandma') {
+      if ((k + i) % 5 === 1) return selectGarden(a, k + i);
       const circuit = ['squareW', 'square', a.home, homes[(i + 3) % homes.length],
         ...(classes ? [school] : []), 'teaLane', ...(built('slot_medical') ? [clinic] : []), a.home];
       const next = circuit[(k + i) % circuit.length];
@@ -399,17 +512,20 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
       return next === n ? hq : next;
     }
     if (a.fieldWorker && !winter) {
-      const teamNodes = ['paddyW', 'paddyE', 'slope', 'slopeBank', 'terrace', 'caneBank'];
-      if (plots[n] && k % 3 === 2) return autumn && r !== 'youngman' ? 'square' : hq;
+      const teamNodes = a.teamId ? TEAM_NODES[a.teamId] : ['paddyW', 'paddyE', 'slope', 'slopeBank', 'terrace', 'caneBank'];
+      if (plots[n] && k % 4 === 3) return autumn && r !== 'youngman' ? 'square' : hq;
+      if (teamNodes.length === 1) return teamNodes[0];
       const next = teamNodes[(i + k) % teamNodes.length];
       return next === n ? teamNodes[(i + k + 1) % teamNodes.length] : next;
     }
     if (!a.fieldWorker && (r === 'youngman' || r === 'auntie' || ((r === 'farmer' || r === 'woman') && i >= 14))) {
+      if (!winter && r !== 'youngman' && (k + i) % 6 === 0) return selectGarden(a, i + k);
       const villageRoute = [a.home, hq, 'square', 'teaLane', 'forestry', ...services, ...(classes ? [school] : [])];
       const next = villageRoute[(i + k) % villageRoute.length];
       return next === n ? (n === 'square' ? hq : 'square') : next;
     }
     if (r === 'elder') {
+      if ((k + i) % 6 === 2) return selectGarden(a, i + k);
       const circuit = ['squareW','square',a.home,homes[i ^ 1],...(classes ? [school] : []),
         'teaLane','square',...(built('slot_medical') ? [clinic] : []),a.home];
       return circuit[(k+i)%circuit.length] === n ? 'speechSpot' : circuit[(k+i)%circuit.length];
@@ -419,7 +535,10 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
       const route = ['canal', ...(built('slot_industry') ? [workshop] : []), ...(winter ? [] : farm), classes ? school : 'poster'];
       return route[(i + k) % route.length];
     }
-    if (r === 'doctor') return n === clinic ? homes[(10 + Math.floor(k / 2) * 7) % homes.length] : clinic;
+    if (r === 'doctor') {
+      if (n === clinic) return k % 4 === 2 && !winter ? 'squareE' : homes[(10 + Math.floor(k / 2) * 7) % homes.length];
+      return clinic;
+    }
     if (r === 'teacher') return n === school ? pick(['square', graph.get(school)!.keys().next().value!, homes[8], homes[9]]) : school;
     if (r.startsWith('child')) {
       if (classes)
@@ -459,6 +578,7 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
   }
   function plan(a: Agent) {
     a.site = false;
+    a.gardenTarget = undefined;
     a.returningDelivery = Boolean(a.delivery);
     a.delivery = false;
     a.goal = destination(a);
@@ -467,18 +587,28 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
       !a.fieldWorker &&
       !a.site &&
       !a.delivery &&
+      !a.gardenTarget &&
       a.role !== 'crew' &&
       a.role !== 'builder' &&
       a.role !== 'pigkeeper' &&
       !a.role.startsWith('child') &&
       plots[a.goal] &&
       !plots[a.node] &&
-      agents.filter(isFieldWorker).length >= 32
+      agents.filter(isFieldWorker).length >= 44
     ) {
       const errands = [hq, 'square', 'teaLane', 'forestry', ...services, a.home].filter((v) => v !== a.node);
       a.goal = errands[(a.index + a.trips) % errands.length];
     }
-    if (a.goal === a.node) a.goal = a.node === hq ? a.home : hq;
+    // Dedicated terrace/cane teams and consecutive garden tenders stay at their station across adjacent rounds
+    // (unless the previous arrival was blocked and entered 'rest', in which case replan elsewhere).
+    if (a.goal === a.node) {
+      if (a.state !== 'rest' && ((a.fieldWorker && a.teamId && plots[a.node] && !winter && !rain) || a.gardenTarget)) {
+        a.trips++;
+        arrive(a);
+        return;
+      }
+      a.goal = a.node === hq ? a.home : hq;
+    }
     a.trips++;
     a.path = shortestPath(a.node, a.goal);
     if (guardDay && audienceGroup(a.role)) a.trail = [[a.x,a.y]];
@@ -488,7 +618,10 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
     a.node = a.goal;
     const n = a.node,
       { x, y } = ROAD_NODES[n];
-    const outside = (a.role === 'carrier' && n === hq) || (a.role === 'youth' && (n === school || n === workshop));
+    const outside =
+      (a.role === 'carrier' && n === hq) ||
+      (a.role === 'youth' && (n === school || n === workshop)) ||
+      (rain && Boolean(a.rainDuty) && (n === hq || n === clinic || n === school || n === workshop));
     if (n.startsWith('door_') && !a.site && !a.delivery && !outside) {
       a.state = 'enter';
       a.timer = 0.5;
@@ -496,10 +629,14 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
     }
     // Leave the graph only for the last few steps of an errand. Retrace to the same junction.
     const spur: XY[] = [[x, y]];
-    if (plots[n] && !winter && !a.site && !a.delivery && a.role !== 'crew') {
+    const targetGarden = a.gardenTarget ? VEGETABLE_GARDENS.find((gd) => gd.id === a.gardenTarget && gd.roadNode === n) : undefined;
+    if (targetGarden) {
+      const spot = targetGarden.tendingSpots[(a.index + a.trips) % targetGarden.tendingSpots.length];
+      spur.push(...targetGarden.approach, spot);
+    } else if (plots[n] && !winter && !rain && !a.site && !a.delivery && a.role !== 'crew') {
       const pool = plots[n].filter((index) => !mud.has(fields[index]));
       if (pool.length) {
-        const j = pick(pool),
+        const j = pool[(a.index + a.trips) % pool.length],
           f = fields[j],
           sign = n === 'paddyW' || n === 'slopeBank' ? -1 : 1;
         const start = n === 'slope' ? 340 : sign < 0 ? f.right - 22 : f.left + 24;
@@ -524,9 +661,15 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
         const first = rowPoint(j, start);
         if (dryStep(spur[spur.length - 1], first)) {
           spur.push(first);
-          const maxSteps = Math.min(28, Math.max(6, Math.floor((f.right - f.left - 48) / 20)));
-          const count = a.role.startsWith('child') ? 2 : 3 + Math.floor(random() * maxSteps);
           const stepX = n === 'slope' ? 16 : 20;
+          // Full-width plot coverage across shallow, middle, and far ends (no 28-step cap).
+          const fullSteps = Math.max(4, Math.floor((f.right - f.left - 44) / stepX));
+          const laneFrac = (((a.index * 37 + a.trips * 19) % 100) / 100 + random() * 0.16) % 1;
+          const count = a.role.startsWith('child')
+            ? 2
+            : a.role === 'pigkeeper'
+              ? Math.min(4, fullSteps)
+              : Math.max(2, Math.min(fullSteps, Math.round(2 + laneFrac * (fullSteps - 2))));
           const offset = (random() - 0.5) * (n === 'terrace' ? 24 : 46);
           for (let i = 1; i <= count; i++) {
             const nx = start + sign * i * stepX;
@@ -545,13 +688,16 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
         spur.push([2744, 1824]);
       }
     } else if (a.role === 'elder' || a.role === 'grandma') {
-      if (n === 'teaLane') spur.push([2420,1330],[2445+(a.index%2?26:-26),1348]);
+      if (n === 'teaLane') spur.push([2420,1330],[2484+(a.index%2?26:-26),1348]);
       else if (n === 'squareW') spur.push([1515,1274],[1480,1278]);
       else spur.push([x + (a.index%2 ? 21 : -4), y+(n==='square'?4:22)]);
     } else if (n === 'poster') {
       spur.push([1619,1156]);
     } else if (n === 'squareW' || n === 'squareE') {
-      spur.push([x+(random()-.5)*42,y+6]);
+      const sx = x + (random() - 0.5) * 38;
+      const sy = Math.max(1272, Math.min(1288, y + (random() - 0.5) * 10));
+      if (!pointInDryingMat(sx, sy, 8) && !pointInCoveredMat(sx, sy, 8) && !onPlazaProp(sx, sy)) spur.push([sx, sy]);
+      else spur.push([x, Math.max(1274, y)]);
     } else if (n === 'square') {
       if (drying(a) && mats.length) {
         const m = mats[(a.index + a.trips) % mats.length];
@@ -560,8 +706,16 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
         spur.push([matX, y], [matX, matY]);
       } else {
         const dx = a.site ? (a.index - 2) * 42 : (random() * 2 - 1) * 152;
-        spur.push([x + dx, y + (random() - 0.5) * 8]);
+        const sx = x + dx, sy = y + (random() - 0.5) * 8;
+        if (!rain || (!pointInCoveredMat(sx, sy, 8) && !pointInDryingMat(sx, sy, 8) && !onPlazaProp(sx, sy)))
+          spur.push([sx, sy]);
       }
+    } else if (rain && (n === 'paddyW' || n === 'paddyE' || n === 'terrace' || n === 'slopeBank' || n === clinic)) {
+      if (n === 'paddyW') spur.push([x + 6 + random() * 14, y + 4 + random() * 10]);
+      else if (n === 'paddyE') spur.push([x - 6 - random() * 14, y + 4 + random() * 10]);
+      else if (n === 'terrace') spur.push([x + (random() - 0.5) * 24, y + 8 + random() * 10]);
+      else if (n === 'slopeBank') spur.push([x - 4 - random() * 10, y + 6 + random() * 10]);
+      else spur.push([x, y + 20]);
     } else {
       const spread = a.site ? 74 : 32;
       const dx = a.site ? ((a.index % 5) - 2) * 32 : (random() * 2 - 1) * spread;
@@ -615,15 +769,27 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
       if (a.state === 'return') plan(a);
       else if (a.back.length) {
         a.state = 'work';
+        if (a.gardenTarget) {
+          const gd = VEGETABLE_GARDENS.find((v) => v.id === a.gardenTarget);
+          if (gd) a.flip = gd.x < a.x;
+        }
         const task = action(a);
-        a.timer = !task ? 2 + random() * 2 : task[0] === 'carrier_work_v8_s64' && task[1] === 1
-          ? 2.5 : (a.site ? 19 : reform ? 6 : 10) + random() * 7;
+        const inField = Boolean(plots[a.node]) && !winter && !rain && !a.site && !a.delivery && a.role !== 'pigkeeper';
+        a.timer = !task
+          ? 2 + random() * 2
+          : task[0] === 'carrier_work_v8_s64' && task[1] === 1
+            ? 2.5
+            : inField
+              ? 20 + random() * 14
+              : a.gardenTarget && !rain
+                ? 14 + random() * 10
+                : (a.site ? 19 : reform ? 6 : 10) + random() * 7;
         // Raking time is proportional to the area turned by a single worker.
         if(drying(a)) a.timer*=DRYING_MATS[0].w*DRYING_MATS[0].h/(108*40);
       } else arrive(a);
       return;
     }
-    if (rain && a.state === 'inside' && a.node === a.home) return;
+    if (rain && !a.rainDuty && a.state === 'inside' && a.node === a.home) return;
     a.timer -= dt;
     if (a.state === 'enter' || a.state === 'exit') {
       a.y =
@@ -639,7 +805,7 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
         break;
       case 'enter':
         a.state = 'inside';
-        a.timer = (3 + random() * (summer ? 3 : 8)) * (rain ? 10 : winter ? 3 : 1);
+        a.timer = rain && a.rainDuty ? 7 + random() * 6 : (3 + random() * (summer ? 3 : 8)) * (rain ? 10 : winter ? 3 : 1);
         break;
       case 'inside':
         a.state = 'exit';
@@ -659,40 +825,58 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
   else for (let i = 0; i < (winter && guardDay ? 17 : 20); i++) {
     const role = i < 2 ? 'builder' : i < 7 ? 'carrier' : i % 2 ? 'woman' : 'farmer';
     const home = homes[i % homes.length];
+    const onRainDuty =
+      rain &&
+      (i < 2 ||
+        (role === 'carrier' && (i === 2 || i === 3 || (!typhoon && i === 4))) ||
+        (role === 'farmer' && (i === 8 || (!typhoon && i === 10))) ||
+        (role === 'woman' && (i === 7 || (!typhoon && i === 9))));
+    const rainStart =
+      i < 2
+        ? ['dam', 'levee'][i]
+        : role === 'carrier'
+          ? [hq, 'squareE', 'canal'][i - 2]
+          : role === 'farmer'
+            ? i === 8
+              ? 'levee'
+              : 'quay'
+            : i === 7
+              ? 'squareW'
+              : 'squareE';
     const node =
       i === 0 && jobs.length
         ? jobs[0]
-        : rain && i >= 2
-          ? home
-          : i < 2
-            ? rain
-              ? ['dam', 'levee'][i]
-              : winter
+        : onRainDuty
+          ? rainStart
+          : rain
+            ? home
+            : i < 2
+              ? winter
                 ? ['dam', 'terrace'][i]
                 : 'square'
-            : winter
-              ? home
-              : i < 7
-                ? i % 2
-                  ? hq
-                  : farm[i % farm.length]
-                : autumn && i < 11
-                  ? 'square'
-                  : i < 16
-                    ? farm[i % farm.length]
-                    : home;
-    // Start the rain schedule on the last lane home. The normal warm-up lets
-    // residents finish their own routes before the patrol settles into its rounds.
-    if (rain && i >= 2) {
+              : winter
+                ? home
+                : i < 7
+                  ? i % 2
+                    ? hq
+                    : farm[i % farm.length]
+                  : autumn && i < 11
+                    ? 'square'
+                    : i < 16
+                      ? farm[i % farm.length]
+                      : home;
+    // Non-duty villagers head straight home to shelter in the rain.
+    if (rain && !onRainDuty) {
       const lane = graph.get(home)!.keys().next().value!;
       plan(add(role, i, lane, 32));
       continue;
     }
     const a = add(role, i, node, role === 'builder' && i === 0 && jobs.length ? 36 : 32);
+    a.rainDuty = onRainDuty;
     if (i === 0 && jobs.length) {
       a.site = true;
       arrive(a);
-    } else if (node.startsWith('door_')) {
+    } else if (node.startsWith('door_') && !(onRainDuty && node === hq)) {
       a.state = 'inside';
       a.timer = random() * (winter ? 32 : 10);
       if (node === hq) a.timer = 2 + (i - 3) * 4;
@@ -704,7 +888,16 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
     a.timer = rain ? 45 + random() * 44 : 1 + random() * 5;
     return a;
   }
-  if (!flags.festival && g.youth.arrived) for (let i = 0; i < 2; i++) emerge('youth', i, homes[8 + i], 35).home = homes[8 + i];
+  if (!flags.festival && g.youth.arrived) for (let i = 0; i < 2; i++) {
+    if (rain && i === 0) {
+      const a = add('youth', i, 'canal', 35);
+      a.home = homes[8 + i];
+      a.rainDuty = true;
+      arrive(a);
+    } else {
+      emerge('youth', i, homes[8 + i], 35).home = homes[8 + i];
+    }
+  }
   if (!flags.festival) for (let i = 0; i < 5; i++) {
     const a = emerge(
       i % 2 ? 'child_girl' : 'child_boy',
@@ -719,7 +912,16 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
     }
   }
   if (!flags.festival && built('slot_education')) emerge('teacher', 0, rain ? homes[0] : school, 32);
-  if (!flags.festival && built('slot_medical')) emerge('doctor', 0, rain ? homes[1] : clinic, 39).home = homes[1];
+  if (!flags.festival && built('slot_medical')) {
+    if (rain) {
+      const a = add('doctor', 0, 'squareE', 39);
+      a.home = homes[1];
+      a.rainDuty = true;
+      arrive(a);
+    } else {
+      emerge('doctor', 0, clinic, 39).home = homes[1];
+    }
+  }
   if (!flags.festival) for (const [i,home] of [9,10,8].entries()) {
     const a = emerge('elder',home,homes[home],22+i);
     a.speed = 22+i;
@@ -731,9 +933,9 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
   }
   // Permanent V12 diverse village roles (present across all non-festival seasons).
   if (!flags.festival) {
-    const shelterInRain = (role: string, idx: number, homeIdx: number, speed: number, startNode: string, fieldWork = false) => {
+    const shelterInRain = (role: string, idx: number, homeIdx: number, speed: number, startNode: string, fieldWork = false, onRainDuty = false) => {
       const home = homes[homeIdx % homes.length];
-      if (rain) {
+      if (rain && !onRainDuty) {
         const lane = graph.get(home)!.keys().next().value!;
         const a = add(role, idx, lane, speed);
         a.home = home;
@@ -742,8 +944,9 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
       }
       const a = add(role, idx, startNode, speed);
       a.home = home;
-      a.fieldWorker = fieldWork;
-      if (startNode.startsWith('door_')) {
+      a.fieldWorker = !rain && fieldWork;
+      a.rainDuty = rain && onRainDuty;
+      if (startNode.startsWith('door_') && !(a.rainDuty && startNode === hq)) {
         a.state = 'inside';
         a.timer = 1 + random() * (winter ? 14 : 6);
       } else arrive(a);
@@ -751,29 +954,49 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
     };
     const trimForGatheringJob = busy && flags.gathering && jobs.length > 0;
     for (const [i, hIdx] of (trimForGatheringJob ? [11] : [11, 13]).entries()) {
-      const a = shelterInRain('grandma', i, hIdx, 21 + i, winter ? homes[hIdx] : i === 0 ? 'teaLane' : 'square');
+      const start = winter ? homes[hIdx] : i === 0 ? VEGETABLE_GARDENS[1].roadNode : 'square';
+      const a = shelterInRain('grandma', i, hIdx, 21 + i, start);
       a.speed = 21 + i;
+      if (busy && i === 0) {
+        a.gardenTarget = VEGETABLE_GARDENS[1].id;
+        arrive(a);
+      }
     }
     for (let i = 0; i < 3; i++) {
       const start = winter ? homes[14 + i] : i === 0 ? 'terrace' : i === 1 ? 'square' : hq;
       shelterInRain('youngman', i, 14 + i, 36 + i, start, !winter && i === 0);
     }
     for (let i = 0; i < 3; i++) {
-      const start = winter ? homes[3 + i] : i === 0 ? 'caneBank' : autumn && i === 1 ? 'square' : 'teaLane';
-      shelterInRain('auntie', i, 3 + i, 32 + i, start, !winter && i === 0);
+      const auntieRain = rain && !typhoon && i === 0;
+      const start = auntieRain
+        ? 'squareW'
+        : winter
+          ? homes[3 + i]
+          : i === 0
+            ? 'caneBank'
+            : i === 1
+              ? (autumn ? 'square' : VEGETABLE_GARDENS[0].roadNode)
+              : 'teaLane';
+      const a = shelterInRain('auntie', i, 3 + i, 32 + i, start, !winter && i === 0, auntieRain);
+      if (busy && !autumn && i === 1) {
+        a.gardenTarget = VEGETABLE_GARDENS[0].id;
+        arrive(a);
+      }
     }
     for (let i = 0; i < (trimForGatheringJob ? 1 : 2); i++) {
-      shelterInRain('cadre', i, 6 + i, 33 + i, i === 0 ? hq : 'square');
+      const cadreRain = rain && i === 0;
+      shelterInRain('cadre', i, 6 + i, 33 + i, cadreRain ? 'squareW' : i === 0 ? hq : 'square', false, cadreRain);
     }
-    // Dedicated collective pig farm keeper cycling between slopes/gardens and the pigsty trough.
-    shelterInRain('pigkeeper', 0, 16, 31, 'pigsty');
+    // Dedicated collective pig farm keeper cycling between slopes/gardens and the pigsty trough (tends in rain too).
+    shelterInRain('pigkeeper', 0, 16, 31, 'pigsty', false, rain);
   }
   const reserve = g.currentPlan.reservePoolRatio >= 5 || g.nodes.water_canal.durability < 85;
-  const patrolCount = !jobs.length && (rain || winter || reserve) ? 2 : 0;
+  const patrolCount = !jobs.length && (rain || winter || reserve) ? (rain ? 4 : 2) : 0;
   if (!flags.festival) for (let i = 0; i < (jobs.length ? 4 : 0) + patrolCount; i++) {
     const assigned = jobs.length > 0 && i < 4;
-    const node = assigned ? (i === 3 ? hq : jobs[i % jobs.length]) : patrol[i % 2];
+    const node = assigned ? (i === 3 ? hq : jobs[i % jobs.length]) : patrol[i % patrol.length];
     const a = add('crew', i + 1, node, 36);
+    a.rainDuty = rain;
     if (node !== hq) {
       a.site = assigned;
       arrive(a);
@@ -848,11 +1071,12 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
   const surgeRoles = ['farmer', 'woman', 'youngman', 'auntie'];
   const canReassign = (a: Agent) => !a.fieldWorker &&
     (surgeRoles.includes(a.role) || (a.role === 'carrier' && a.index >= 5)) &&
-    !a.site && !a.delivery && !drying(a) && a.index < 20;
-  // Reserve enough space for dedicated workers even when an assembly coincides with construction.
+    !a.site && !a.delivery && !drying(a) && !a.gardenTarget && a.index < 20;
+  // Reserve enough space for 38 dedicated production-team workers even when assembly coincides with construction.
   const dedicated = agents.filter(a => a.fieldWorker).length;
-  const reserveFields = busy ? Math.max(0, 26 - dedicated - agents.filter(canReassign).length) : 0;
-  const capacity=(busy ? 65 : 50) - agents.filter(isHumanAgent).length - reserveFields;
+  const targetDedicated = 38;
+  const reserveFields = busy ? Math.max(0, targetDedicated - dedicated - agents.filter(canReassign).length) : 0;
+  const capacity=(busy ? 85 : 50) - agents.filter(isHumanAgent).length - reserveFields;
   // Draw on residents already in the village when construction and harvest coincide.
   // Preserve field crews, delivery routes and the residents following the guards.
   let audienceCount=Math.min(flags.mourning ? 9 : assemblySeats.length,capacity);
@@ -932,40 +1156,98 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
     if(flags.mourning) a.row=Number(i!==0 && i!==4);
     a.flip=a.x>(flags.mourning ? 1926 : 1840);
   }
-  // Busy-season agricultural surge: bring clear spring/summer/autumn villages to 55-65 humans
-  // with 25-35 actively working across all 4 production teams' 6 field nodes.
+  // V15 busy-season agricultural surge: bring clear spring/summer/autumn villages to 72-86 humans
+  // with 36-40 dedicated production-team workers locked to their team's fields for full-width coverage.
   if (busy) {
-    const teamNodes = [
-      'paddyW', 'paddyE', 'terrace', 'slopeBank', 'caneBank', 'slope',
-      'paddyW', 'paddyE', 'terrace', 'slopeBank', 'caneBank', 'paddyE',
+    // Home-team roster: Team 1 (15), Team 3 (10), Team 2 (7), Team 4 (6) = 38 dedicated workers.
+    const teamRoster: TeamId[] = [
+      ...Array<TeamId>(15).fill('team1'),
+      ...Array<TeamId>(10).fill('team3'),
+      ...Array<TeamId>(7).fill('team2'),
+      ...Array<TeamId>(6).fill('team4'),
     ];
-    const villageNodes = ['square', hq, 'teaLane', 'forestry', 'squareW', 'squareE'];
-    const currentHumans = agents.filter(isHumanAgent).length;
-    const surgeCount = Math.max(0, Math.min(18, 65 - currentHumans));
-    let activeFields = dedicated;
+    const teamCounts: Record<TeamId, number> = { team1: 0, team2: 0, team3: 0, team4: 0 };
+    const nextTeam = (): TeamId => {
+      const quotas: [TeamId, number][] = [['team1', 15], ['team3', 10], ['team2', 7], ['team4', 6]];
+      for (const [tid, q] of quotas) if (teamCounts[tid] < q) return tid;
+      return 'team1';
+    };
+    const assignTeam = (a: Agent, preferred?: TeamId) => {
+      const quotas: Record<TeamId, number> = { team1: 15, team2: 7, team3: 10, team4: 6 };
+      const tid = preferred && teamCounts[preferred] < quotas[preferred] ? preferred : nextTeam();
+      a.fieldWorker = true;
+      a.teamId = tid;
+      teamCounts[tid]++;
+      return tid;
+    };
+    // Assign pre-existing dedicated field workers to their current plot's team.
     for (const a of agents) {
+      if (!a.fieldWorker) continue;
+      const pref: TeamId | undefined =
+        a.node === 'paddyW' || a.node === 'paddyE' ? 'team1'
+          : a.node === 'slope' || a.node === 'slopeBank' ? 'team2'
+            : a.node === 'terrace' ? 'team3'
+              : a.node === 'caneBank' ? 'team4' : undefined;
+      assignTeam(a, pref);
+    }
+    let activeFields = agents.filter((a) => a.fieldWorker).length;
+    for (const a of agents) {
+      if (activeFields >= teamRoster.length) break;
       if (canReassign(a) && plots[a.node] && (a.role === 'farmer' || a.role === 'woman')) {
-        a.fieldWorker = true;
+        const pref: TeamId | undefined =
+          a.node === 'paddyW' || a.node === 'paddyE' ? 'team1'
+            : a.node === 'slope' || a.node === 'slopeBank' ? 'team2'
+              : a.node === 'terrace' ? 'team3'
+                : a.node === 'caneBank' ? 'team4' : undefined;
+        assignTeam(a, pref);
         activeFields++;
       }
     }
+    const villageNodes = ['square', hq, 'teaLane', 'forestry', 'squareW', 'squareE'];
+    const currentHumans = agents.filter(isHumanAgent).length;
+    const minHumans = 74;
+    const maxHumans = 85;
+    const neededFields = Math.max(0, teamRoster.length - activeFields);
+    const surgeCount = Math.max(0, Math.min(maxHumans - currentHumans, Math.max(neededFields, minHumans - currentHumans)));
     for (let i = 0; i < surgeCount; i++) {
       const role = surgeRoles[i % surgeRoles.length];
-      const assignField = activeFields < 26;
-      const startNode = assignField ? teamNodes[i % teamNodes.length] : villageNodes[i % villageNodes.length];
-      const a = add(role, 30 + i, startNode, role === 'youngman' ? 37 : 33);
-      a.home = homes[(i * 3 + 2) % homes.length];
-      a.fieldWorker = assignField;
-      if (assignField) activeFields++;
-      arrive(a);
+      const assignField = activeFields < teamRoster.length;
+      if (assignField) {
+        const tid = nextTeam();
+        const tNodes = TEAM_NODES[tid];
+        const startNode = tNodes[teamCounts[tid] % tNodes.length];
+        const a = add(role, 30 + i, startNode, role === 'youngman' ? 37 : 33);
+        a.home = homes[(i * 3 + 2) % homes.length];
+        assignTeam(a, tid);
+        activeFields++;
+        arrive(a);
+      } else {
+        const startNode = villageNodes[i % villageNodes.length];
+        const a = add(role, 30 + i, startNode, role === 'youngman' ? 37 : 33);
+        a.home = homes[(i * 3 + 2) % homes.length];
+        if (i === surgeCount - 1 && (role === 'woman' || role === 'farmer')) {
+          a.node = VEGETABLE_GARDENS[2].roadNode;
+          a.goal = a.node;
+          Object.assign(a, ROAD_NODES[a.node]);
+          a.gardenTarget = VEGETABLE_GARDENS[2].id;
+        }
+        arrive(a);
+      }
     }
-    if (activeFields < 26) {
+    if (activeFields < 36) {
       // Prefer non-carrier residents already at a plot so base carriers #2..#4 always keep hauling HQ/deliveries/canal.
-      const candidates = agents.filter(canReassign).sort((a,b) =>
+      const candidates = agents.filter(canReassign).sort((a, b) =>
         Number(a.role === 'carrier') - Number(b.role === 'carrier') || Number(!!plots[b.node]) - Number(!!plots[a.node]));
       for (const a of candidates) {
-        if (activeFields >= 26) break;
-        a.fieldWorker = true;
+        if (activeFields >= 36) break;
+        const tid = assignTeam(a);
+        const startNode = TEAM_NODES[tid][teamCounts[tid] % TEAM_NODES[tid].length];
+        if (!plots[a.node]) {
+          a.node = startNode;
+          a.goal = startNode;
+          Object.assign(a, ROAD_NODES[startNode]);
+          arrive(a);
+        }
         activeFields++;
       }
     }
@@ -1081,7 +1363,7 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
     for (const a of agents) {
       const kind=audienceGroup(a.role);
       if (!kind || a.audienceTrip || a.site || a.delivery || a.fieldWorker || a.strip!==undefined ||
-          (drying(a) && (a.state==='work' || a.back.length>0)) ||
+          ((drying(a) || a.gardenTarget) && (a.state==='work' || a.back.length>0)) ||
           !['walk','work','return','rest'].includes(a.state) || plots[a.goal] ||
           (plots[a.node] && a.state!=='walk') || Math.hypot(a.x-guard.x,a.y-guard.y)>a.speed*guard.timer) continue;
       const path = approach(a,guard);
@@ -1098,7 +1380,9 @@ export function createVillage(g: GameState, seed = 61873, warmupTicks = 250) {
       const {a,kind,path}=pool.shift()!;
       const seat=seats.shift()!;
       represented.add(kind);
-      a.audienceTrip={guard,seat,stage:'approach',resume:a.state==='walk' && !a.back.length ? a.goal : ''};
+      const resume = a.state==='walk' && !a.back.length ? a.goal : '';
+      if (!resume) a.gardenTarget = undefined;
+      a.audienceTrip={guard,seat,stage:'approach',resume};
       a.path=[...path,seat];
       a.back=[[guard.x,guard.y]];
       a.goal=guard.node;
@@ -1283,6 +1567,9 @@ function actorPose(a: Agent, preview: boolean) {
     ? sheet('villager_mourning_s64',0,a.restPose,1,4,58,false) : sheet(idle,0,a.restPose);
   const lift = Number(a.breath < 1.7);
   const idleSprite = (appearance: string, row: number, flip = a.flip) => {
+    const rFrame = V15_RAIN_IDLE_SLOTS[appearance];
+    if (rFrame !== undefined && available('villager_idle_rain_v15_s64'))
+      return { ...sheet('villager_idle_rain_v15_s64', row, rFrame, 2, 4, 58, flip), lift };
     if (appearance.endsWith('_winter')) {
       const wFrame = V14_WINTER_IDLE_SLOTS[appearance.slice(0, -7)];
       if (wFrame !== undefined && available('villager_idle_winter_v14_s64'))
@@ -1306,12 +1593,13 @@ function actorPose(a: Agent, preview: boolean) {
         ? 'woman'
         : appearance === 'winter_male'
           ? 'farmer'
-          : appearance === 'rain_cape'
+          : appearance.startsWith('rain_')
             ? fallbackRole
             : appearance;
     const own =
       fallbackRole &&
-      !['winter_male', 'winter_female', 'rain_cape', 'festival_mingle', 'festival_static', 'debate_speaker', 'debate_listener', 'audience'].includes(fallbackRole) &&
+      !['winter_male', 'winter_female', 'festival_mingle', 'festival_static', 'debate_speaker', 'debate_listener', 'audience'].includes(fallbackRole) &&
+      !fallbackRole.startsWith('rain_') &&
       !fallbackRole.endsWith('_winter')
         ? fallbackRole
         : base;
@@ -1368,14 +1656,20 @@ function actorPose(a: Agent, preview: boolean) {
     Number(a.flip),rest?0:cycle,2,4,82,false);
   if(r==='tractor') return sheet(a.node?'hand_tractor_trailer_v13_s64':'hand_tractor_v13_s64',a.row,rest||work?0:cycle,2,4,a.node?92:86,a.flip);
   if(a.node){
-    const rainCoat = raining(a.weatherState) && isRainCoatRole(r);
-    const isWinter = !rainCoat && a.season === 'winter';
-    const appearance = rainCoat ? 'rain_cape' : isWinter ? winterAppearance(r) : r;
+    const rainAppear = raining(a.weatherState) ? rainAppearance(r) : undefined;
+    const isWinter = !rainAppear && a.season === 'winter';
+    const appearance = rainAppear ?? (isWinter ? winterAppearance(r) : r);
     if(work) {
       const task = action(a);
       if (task) {
         const [key, row, rows] = task;
-        if (key === 'villager_work_missing_v14_s64' || key === 'villager_winter_work_extra_v14_s64') {
+        if (
+          key === 'villager_work_missing_v14_s64' ||
+          key === 'villager_winter_work_extra_v14_s64' ||
+          key === 'villager_rain_work_v15_s64' ||
+          key === 'villager_work_garden_v15_s64' ||
+          key === 'villager_work_village_v15_s64'
+        ) {
           if (available(key)) return sheet(key, row, cycle, rows, 4, 58);
           const standing = idleSprite(appearance, a.row, a.flip);
           if (standing) return standing;

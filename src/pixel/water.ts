@@ -289,37 +289,76 @@ export function aqueductWater(c:C,x:number,y:number,t:number,low:boolean,g?:Game
   paintBed(c,reach,0,low);
   shimmer(c,reach,t,18,38,low,[],waterPalette(g,lightPhase));
 }
-const puddleColors = ['#8c9e9870', '#6a9d9a88', '#48818c98', '#2f6578aa'];
+const puddleColors = ['#66787670', '#507e8086', '#3a687596', '#285263a8'];
 type PuddleSprite = {
   x: number;
   y: number;
   rx: number;
   ry: number;
+  halfW: number;
+  halfH: number;
   canvas: HTMLCanvasElement;
   surf: Surface;
 };
 let puddleCache: PuddleSprite[] | undefined;
 function buildPuddles(): PuddleSprite[] {
   return RAIN_PUDDLES.map((p, idx) => {
-    const pad = 2;
-    const w = p.rx * 2 + pad * 2;
-    const h = p.ry * 2 + pad * 2;
-    const cx = p.rx + pad;
-    const cy = p.ry + pad;
-    const surf = surface(cx - p.rx, cx + p.rx, (x) => {
-      const u = (x - cx) / p.rx;
-      const r = p.ry * Math.sqrt(Math.max(0, 1 - u * u));
-      const wobble = Math.sin(x * 0.25 + idx * 1.9) * 0.9 + (noise(x * 13 + idx * 97) - 0.5) * 1.2;
-      const halfY = Math.max(0, r + wobble * (1 - u * u));
-      return [cy - halfY, cy + halfY];
-    });
+    const pad = 4;
+    const lobeDx = p.lobeX * p.rx;
+    const lobeDy = p.lobeY * p.ry;
+    const lRx = Math.max(4, p.rx * p.lobeScale);
+    const lRy = Math.max(2, p.ry * (p.lobeScale * 0.92));
+    const halfW = Math.ceil(Math.max(p.rx, Math.abs(lobeDx) + lRx)) + pad;
+    const halfH = Math.ceil(Math.max(p.ry, Math.abs(lobeDy) + lRy)) + pad;
+    const w = halfW * 2;
+    const h = halfH * 2;
+    const cx = halfW;
+    const cy = halfH;
+    const cosT = Math.cos(p.tilt), sinT = Math.sin(p.tilt);
+    // Organic union of primary tilted depression + offset side lobe + multi-harmonic pixel boundary.
+    const spanAt = (x: number, expand = 0): XY => {
+      const dx = x - cx;
+      const wave1 = Math.sin(dx * 0.19 + p.seed * 0.7) * 0.85 + Math.cos(dx * 0.37 - p.seed * 1.3) * 0.55;
+      const jitter = (noise(x * 13 + p.seed * 31 + idx * 17) - 0.5) * 1.1;
+      let lo = Infinity, hi = -Infinity;
+      const rx1 = p.rx + expand, ry1 = p.ry + expand * 0.65;
+      const u1 = dx / rx1;
+      if (Math.abs(u1) < 1) {
+        const yOff = dx * sinT * 0.28;
+        const r = ry1 * Math.sqrt(Math.max(0, 1 - u1 * u1));
+        const mod = (wave1 + jitter) * (1 - u1 * u1);
+        lo = Math.min(lo, cy + yOff - Math.max(0, r + mod * 0.7));
+        hi = Math.max(hi, cy + yOff + Math.max(0, r - mod * 0.45));
+      }
+      const rx2 = lRx + expand, ry2 = lRy + expand * 0.65;
+      const u2 = (dx - lobeDx) / rx2;
+      if (Math.abs(u2) < 1) {
+        const yOff = lobeDy + (dx - lobeDx) * (sinT * -0.18 + cosT * 0.04);
+        const r = ry2 * Math.sqrt(Math.max(0, 1 - u2 * u2));
+        const mod = (wave1 * 0.6 - jitter * 0.8) * (1 - u2 * u2);
+        lo = Math.min(lo, cy + yOff - Math.max(0, r + mod * 0.6));
+        hi = Math.max(hi, cy + yOff + Math.max(0, r + mod * 0.4));
+      }
+      if (lo > hi) return [cy, cy];
+      return [lo, hi];
+    };
+    const minX = Math.max(2, Math.floor(cx - halfW + 2));
+    const maxX = Math.min(w - 3, Math.ceil(cx + halfW - 2));
+    const surf = surface(minX, maxX, (x) => spanAt(x, 0));
+    const dampOuter = surface(Math.max(1, minX - 2), Math.min(w - 2, maxX + 2), (x) => spanAt(x, 2));
+    const dampInner = surface(Math.max(1, minX - 1), Math.min(w - 2, maxX + 1), (x) => spanAt(x, 1));
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d')!;
     ctx.imageSmoothingEnabled = false;
+    // Soft 1-2px dark damp mud / wet-stone seepage rim blending naturally into dirt & flagstones.
+    ctx.fillStyle = '#332d253a';
+    ctx.fill(dampOuter.mask);
+    ctx.fillStyle = '#262b2b4c';
+    ctx.fill(dampInner.mask);
     paintBed(ctx, surf, 0, false, false, puddleColors);
-    return { x: p.x, y: p.y, rx: p.rx, ry: p.ry, canvas, surf };
+    return { x: p.x, y: p.y, rx: p.rx, ry: p.ry, halfW, halfH, canvas, surf };
   });
 }
 
@@ -342,30 +381,34 @@ export function puddles(
   const alpha = Math.min(1, wetness * 1.15);
   for (let idx = 0; idx < list.length; idx++) {
     const p = list[idx];
-    if (p.x + p.rx < left || p.x - p.rx > left + w || p.y + p.ry < top || p.y - p.ry > top + h) continue;
+    if (p.x + p.halfW < left || p.x - p.halfW > left + w || p.y + p.halfH < top || p.y - p.halfH > top + h) continue;
     const dw = Math.max(4, Math.round(p.canvas.width * scale));
     const dh = Math.max(2, Math.round(p.canvas.height * scale));
     const dx = Math.round(p.x - dw / 2);
     const dy = Math.round(p.y - dh / 2);
+    const sx = dw / p.canvas.width;
+    const sy = dh / p.canvas.height;
     c.save();
     c.globalAlpha = alpha;
     c.drawImage(p.canvas, 0, 0, p.canvas.width, p.canvas.height, dx, dy, dw, dh);
-    // Clip moving shimmer & raindrop ripples cleanly inside the current puddle ellipse.
-    const erx = Math.max(2, p.rx * scale);
-    const ery = Math.max(1, p.ry * scale);
-    c.beginPath();
-    c.ellipse(p.x, p.y, erx, ery, 0, 0, Math.PI * 2);
-    c.clip();
+    // Clip moving shimmer & raindrop ripples strictly to the organic puddle mask (no regular ellipse).
+    c.translate(dx, dy);
+    c.scale(sx, sy);
+    c.clip(p.surf.mask);
+    c.scale(1 / sx, 1 / sy);
+    c.translate(-dx, -dy);
     c.fillStyle = palette.shade;
     c.fillRect(dx, dy, dw, dh);
+    const erx = Math.max(2, p.rx * scale);
+    const ery = Math.max(1, p.ry * scale);
     // Animated pixel shimmer glints matching river/paddy waterPalette.
     for (let i = 0; i < 6; i++) {
       const u = (noise(idx * 37 + i) + t * 0.12) % 1;
-      const sx = Math.round(p.x + (u * 2 - 1) * erx * 0.72);
-      const sy = Math.round(p.y + (noise(idx * 71 + i * 19) * 2 - 1) * ery * 0.68);
+      const gx = Math.round(p.x + (u * 2 - 1) * erx * 0.85);
+      const gy = Math.round(p.y + (noise(idx * 71 + i * 19) * 2 - 1) * ery * 0.78);
       const wave = Math.sin(t * 2.6 + idx + i * 1.7);
       c.fillStyle = wave > 0.55 ? palette.glint : palette.ripple;
-      c.fillRect(sx, sy, 3 + (i % 3), 1);
+      c.fillRect(gx, gy, 3 + (i % 3), 1);
     }
     // Concentric pixel raindrop ripples during active rainfall.
     if (raining) {
@@ -373,8 +416,8 @@ export function puddles(
       for (let d = 0; d < drops; d++) {
         const cycle = (t * 1.35 + noise(idx * 101 + d * 29) * 3.7) % 1;
         const dropSeed = Math.floor(t * 1.35 + noise(idx * 101 + d * 29) * 3.7);
-        const cx = Math.round(p.x + (noise(dropSeed * 17 + idx + d) - 0.5) * erx * 1.25);
-        const cy = Math.round(p.y + (noise(dropSeed * 31 + idx + d) - 0.5) * ery * 1.1);
+        const cx = Math.round(p.x + (noise(dropSeed * 17 + idx + d) - 0.5) * erx * 1.35);
+        const cy = Math.round(p.y + (noise(dropSeed * 31 + idx + d) - 0.5) * ery * 1.15);
         const r = Math.max(1, Math.round(1 + cycle * Math.min(9, erx * 0.42)));
         const ry = Math.max(1, Math.round(r * 0.45));
         c.strokeStyle = palette.glint;
@@ -400,9 +443,10 @@ export function puddles(
 export function boat(t: number) {
   const span = WORLD_W + 250,
     x = Math.round(-110 + Math.min(span, (t * 19) % (span + 6 * 19)));
+  const dip = 24 * Math.exp(-(((x - 1860) / 95) ** 2));
   return {
     x,
-    y: Math.round(river(x) + 20 + Math.sin(t * 2) * 2),
+    y: Math.round(river(x) + 20 + dip + Math.sin(t * 2) * 2),
     key: 'bamboo_raft_boatman_v12',
     frame: Math.floor(t * 2.8) % 4,
     row: 0,
