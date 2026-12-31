@@ -119,6 +119,7 @@ function Dialogue({ ev }: { ev: GameEvent }) {
   useEffect(() => {
     if (!beat) return;
     function key(e: KeyboardEvent) {
+      if (useGameStore.getState().settingsOpen) return;
       if (e.key !== ' ' && e.key !== 'Enter') return;
       if (e.target instanceof Element && e.target.closest('button:not(.story-line)')) return;
       e.preventDefault();

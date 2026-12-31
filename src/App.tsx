@@ -16,6 +16,7 @@ import { SupplyCatalogModal } from './components/SupplyCatalogModal';
 import { EraPoliciesModal, hasPolicies } from './components/EraPoliciesModal';
 import { Act5DisposalModal } from './components/Act5DisposalModal';
 import { FinalArchiveScreen } from './components/FinalArchiveScreen';
+import { SettingsModal } from './components/SettingsModal';
 import {
   GameOverModal,
   MvpEpilogueModal,
@@ -52,8 +53,9 @@ function VillageSession() {
   const drawer = useGameStore(s => s.briefcaseOpen) && (desk || game.phase === 'cadre_debate');
   const supply = useGameStore(s => s.infraSupplyModalOpen) && desk;
   const ledger = useGameStore(s => s.ledgerModalOpen) && desk;
+  const settingsOpen = useGameStore(s => s.settingsOpen);
   const showPolicies = policies && hasPolicies(game) && (desk || game.phase === 'season_summary');
-  const paused = modalGateBlocked || supply || meeting || ledger || drawer || showPolicies;
+  const paused = settingsOpen || modalGateBlocked || supply || meeting || ledger || drawer || showPolicies;
   const village = React.useRef<HTMLDivElement>(null);
   const topLayer = () => {
     const layers = village.current?.querySelectorAll<HTMLElement>(':scope > .fixed.inset-0, :scope > .folio-backdrop');
@@ -70,7 +72,7 @@ function VillageSession() {
     return () => {
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus({preventScroll:true});
     };
-  }, [game.phase, game.activeEvent?.id, activeRedHeaderDocId, openingIntroOpen, eventFeedback, drawer, supply, meeting, ledger, showPolicies]);
+  }, [game.phase, game.activeEvent?.id, activeRedHeaderDocId, openingIntroOpen, eventFeedback, settingsOpen, drawer, supply, meeting, ledger, showPolicies]);
   useEffect(() => {
     if (policies && !showPolicies) setPolicies(false);
   }, [policies, showPolicies]);
@@ -144,13 +146,34 @@ function VillageSession() {
       if (e.defaultPrevented || e.isComposing) return;
       if (e.key === 'Escape' && !e.repeat && !document.querySelector('[role=tooltip]')) {
         const s = useGameStore.getState();
-        if (activeRedHeaderDocId && !eventFeedback && !openingIntroOpen && game.readRedHeaderDocIds.includes(activeRedHeaderDocId)) s.acknowledgeRedHeaderDoc();
-        else if (modalGateBlocked) return;
-        else if (drawer) s.setBriefcaseOpen(false);
-        else if (showPolicies) setPolicies(false);
-        else if (supply) s.setInfraSupplyModalOpen(false);
-        else if (ledger && game.phase !== 'autumn_ledger') s.setLedgerModalOpen(false);
-        else if (meeting && desk) s.setAssemblyModalOpen(false);
+        if (s.settingsOpen) {
+          e.preventDefault();
+          s.setSettingsOpen(false);
+          return;
+        }
+        if (game.phase === 'title') {
+          e.preventDefault();
+          s.setSettingsOpen(true);
+          return;
+        }
+        if (activeRedHeaderDocId && !eventFeedback && !openingIntroOpen && game.readRedHeaderDocIds.includes(activeRedHeaderDocId)) {
+          s.acknowledgeRedHeaderDoc();
+        } else if (s.selectedNodeId) {
+          s.selectNode(null);
+        } else if (drawer) {
+          s.setBriefcaseOpen(false);
+        } else if (showPolicies) {
+          setPolicies(false);
+        } else if (supply) {
+          s.setInfraSupplyModalOpen(false);
+        } else if (ledger && game.phase !== 'autumn_ledger') {
+          s.setLedgerModalOpen(false);
+        } else if (meeting && desk) {
+          s.setAssemblyModalOpen(false);
+        } else {
+          e.preventDefault();
+          s.setSettingsOpen(true);
+        }
         return;
       }
       if (e.key === 'Tab') {
@@ -180,7 +203,7 @@ function VillageSession() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [game.phase, game.speed, game.readRedHeaderDocIds, setSpeed, paused, drawer, supply, ledger, meeting, desk,
+  }, [game.phase, game.speed, game.readRedHeaderDocIds, setSpeed, paused, settingsOpen, drawer, supply, ledger, meeting, desk,
     activeRedHeaderDocId, eventFeedback, openingIntroOpen, modalGateBlocked, showPolicies, viewing, endFestivalScene]);
 
   // 顶部轻提示自动淡出
@@ -192,7 +215,12 @@ function VillageSession() {
 
   // 开场复古卷宗封面（100% 沉浸，零策划黑话）
   if (game.phase === 'title') {
-    return <VillageCover saved={hasLocalSave()} start={enterVillageOffice} resume={loadFromLocal}/>;
+    return (
+      <>
+        <VillageCover saved={hasLocalSave()} start={enterVillageOffice} resume={loadFromLocal}/>
+        <SettingsModal />
+      </>
+    );
   }
 
   return (
@@ -206,7 +234,7 @@ function VillageSession() {
       <ChalkboardHeader />
 
       {/* 100% 全屏广西喀斯特动态沙盘（已彻底删除右侧 ERP 侧边栏） */}
-      <KarstSandboxMap />
+      <KarstSandboxMap policiesOpen={showPolicies} />
 
       {/* 底部中央木纹红绸四大主菜单 */}
       {!festival && game.phase !== 'festival_scene' && <BottomDesktopDock openPolicies={openPolicies} />}
@@ -239,6 +267,7 @@ function VillageSession() {
       <MvpEpilogueModal />
       <GameOverModal />
       {!openingIntroOpen && activeRedHeaderDocId && eventFeedback === null && <RedHeaderDocModal key={activeRedHeaderDocId} />}
+      <SettingsModal />
 
       {/* 顶部高对比度实底轻提示条（置于黑板报下方，绝不遮挡顶栏数值） */}
       {lastToast && (

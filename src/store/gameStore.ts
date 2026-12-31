@@ -10,7 +10,15 @@ import type {
   GameState,
   MapNodeId,
   SeasonalLaborPlan,
+  TimeOfDay,
 } from '../engine/types';
+import {
+  DEFAULT_LIGHTING_SETTINGS,
+  loadLightingSettings,
+  sanitizeLightingSettings,
+  saveLightingSettings,
+  type LightingSettings,
+} from '../pixel/lightingConfig';
 import {
   advanceDebateIntro,
   approveAssemblyPlan,
@@ -86,7 +94,18 @@ interface GameStoreState {
 
   // 事件执行反馈页（选完选项后再呈现真实后果，绝不事前剧透）
   eventFeedback: EventOutcomeFeedback | null;
+  eventFeedbackExplicitTime: TimeOfDay | null;
   pendingPhaseAfterFeedback: boolean;
+
+  // V16 统一设置菜单、八方光影配置与音量控制（独立于旧存档持久化）
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
+  lighting: LightingSettings;
+  updateLighting: (patch: Partial<LightingSettings>) => void;
+  resetLighting: () => void;
+  audioVolumes: { bgm: number; ambient: number; sfx: number };
+  setAudioVolume: (bus: 'bgm' | 'ambient' | 'sfx', val: number) => void;
+  resetAudioSettings: () => void;
 
   // 设施建成落成动效
   upgradeCelebration: UpgradeCelebration | null;
@@ -482,16 +501,17 @@ export function modalGateBlocked(s: GameStoreState) {
 }
 
 function timeBlocked(s: GameStoreState) {
-  return modalGateBlocked(s) || s.assemblyModalOpen || s.ledgerModalOpen || s.infraSupplyModalOpen || s.briefcaseOpen;
+  return modalGateBlocked(s) || s.settingsOpen || s.assemblyModalOpen || s.ledgerModalOpen || s.infraSupplyModalOpen || s.briefcaseOpen;
 }
 
 function resetSession(previous: GameStoreState) {
   return {
     sessionId: previous.sessionId + 1, selectedNodeId: null, activeRedHeaderDocId: null,
+    settingsOpen: false,
     assemblyModalOpen: false, ledgerModalOpen: false, infraSupplyModalOpen: false, infraSupplyInitialTab: 'infra',
     briefcaseOpen: false, briefcaseSelectMode: false, briefcaseUnreadCount: 0,
     openingIntroOpen: false, tutorialStep: 0, tutorialWaitingForFirstRecord: false, tutorialDismissed: false,
-    eventFeedback: null, pendingPhaseAfterFeedback: false, upgradeCelebration: null,
+    eventFeedback: null, eventFeedbackExplicitTime: null, pendingPhaseAfterFeedback: false, upgradeCelebration: null,
     screenShake: false, debateCutIn: null, debateQueue: null, lastToast: null,
   } as const;
 }
@@ -563,8 +583,40 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   tutorialDismissed: false,
 
   eventFeedback: null,
+  eventFeedbackExplicitTime: null,
   pendingPhaseAfterFeedback: false,
   upgradeCelebration: null,
+
+  settingsOpen: false,
+  setSettingsOpen: (open) => {
+    if (get().settingsOpen === open) return;
+    audioManager.playSfx('paper_flip', 0.65);
+    set({ settingsOpen: open });
+  },
+  lighting: loadLightingSettings(),
+  updateLighting: (patch) => {
+    const merged = sanitizeLightingSettings({ ...get().lighting, ...patch });
+    saveLightingSettings(merged);
+    set({ lighting: merged });
+  },
+  resetLighting: () => {
+    const defaults = { ...DEFAULT_LIGHTING_SETTINGS };
+    saveLightingSettings(defaults);
+    audioManager.playSfx('abacus', 0.75);
+    set({ lighting: defaults });
+  },
+  audioVolumes: audioManager.getVolumes(),
+  setAudioVolume: (bus, val) => {
+    const clamped = audioManager.volume(bus, val);
+    set((state) => ({
+      audioVolumes: { ...state.audioVolumes, [bus]: clamped },
+    }));
+  },
+  resetAudioSettings: () => {
+    const nextVolumes = audioManager.resetVolumes();
+    audioManager.playSfx('abacus', 0.75);
+    set({ audioVolumes: nextVolumes });
+  },
 
   screenShake: false,
   lastToast: null,
@@ -892,12 +944,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           }
         : null);
 
+    const explicitTime: TimeOfDay | null = activeEvent
+      ? (activeEvent.timeOfDay ?? (activeEvent.venue === 'evening_committee' ? 'night' : null))
+      : null;
+
     // 展示反馈期间先暂停推进，待玩家点击【知悉】后再继续流转
     set({
       game: next.phase === 'festival_scene' || next.phase === 'mourning_scene' || next.phase === 'final_archive'
         ? { ...next, speed: 0 }
         : next.phase === 'season_running' ? { ...next, speed: prev.speed } : next,
       eventFeedback: feedback,
+      eventFeedbackExplicitTime: feedback ? explicitTime : null,
       activeRedHeaderDocId: feedback ? null : findNextPendingRedHeaderDoc(next),
       briefcaseUnreadCount: state.briefcaseUnreadCount + newlyUnlocked,
       pendingPhaseAfterFeedback: next.phase === 'autumn_ledger',
@@ -922,6 +979,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
     set({
       eventFeedback: null,
+      eventFeedbackExplicitTime: null,
       activeRedHeaderDocId: game.phase === 'final_archive' ? null : nextPendingDocId,
       pendingPhaseAfterFeedback: false,
       ledgerModalOpen: game.phase === 'final_archive' ? false : (pendingPhaseAfterFeedback || game.phase === 'autumn_ledger'),

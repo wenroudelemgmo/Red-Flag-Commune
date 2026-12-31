@@ -41,19 +41,38 @@ function fade(param: AudioParam, now: number, to: number, duration: number) {
   param.linearRampToValueAtTime(to, now + duration);
 }
 
+export const DEFAULT_VOLUMES = Object.freeze({ sfx: 0.74, ambient: 0.55, bgm: 0.36 });
+export type AudioVolumes = { bgm: number; ambient: number; sfx: number };
+
 class VillageAudioManager {
   private last = new Map<SfxKind, number>();
   private lastCue = -Infinity;
   private lastTickStart = -Infinity;
-  private levels = {sfx: .74, ambient: .55, bgm: .36};
+  private levels: AudioVolumes = { ...DEFAULT_VOLUMES };
 
   constructor() {
     try {
       for (const key of ['sfx','ambient','bgm'] as const) {
         const value = localStorage.getItem('hongqi.volume.' + key);
-        if (value !== null && +value >= 0 && +value <= 1) this.levels[key] = +value;
+        if (value !== null && value.trim() !== '') {
+          const parsed = Number(value);
+          if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 1) {
+            this.levels[key] = parsed;
+          }
+        }
       }
     } catch { /* Storage can be disabled. */ }
+  }
+
+  getVolumes(): AudioVolumes {
+    return { ...this.levels };
+  }
+
+  resetVolumes(): AudioVolumes {
+    for (const key of ['bgm', 'ambient', 'sfx'] as const) {
+      this.volume(key, DEFAULT_VOLUMES[key]);
+    }
+    return this.getVolumes();
   }
 
   volume(bus: 'sfx'|'ambient'|'bgm', value?: number) {

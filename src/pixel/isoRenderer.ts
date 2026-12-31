@@ -1,6 +1,21 @@
-import type { GameState, MapNodeId } from '../engine/types';
+import type { GameState, MapNodeId, TimeOfDay } from '../engine/types';
 import { art, cell, type Sizes } from './isoSprites';
 import { BUILDING_LIGHTS, drawBuildingWindowLights, phaseColor, smoothstep, lampGain, targetPhase, type LightEmitter } from './buildingLights';
+import {
+  DEFAULT_LIGHTING_SETTINGS,
+  TILT_SHIFT_DOF_SUPPORTED,
+  type ActiveRenderBackend,
+  type LightingSettings,
+} from './lightingConfig';
+import {
+  createDayNightState,
+  evaluateAtmosphere,
+  stepDayNightCycle,
+  type AtmosphereGrading,
+  type DayNightState,
+  type OverrideReason,
+  type TimeSlot,
+} from './dayNightCycle';
 import { noise, seasons } from './isoPalette';
 import {
   buildings, houses, shed, pigsty, meadow, ARCHES, PIGSTY_ZONE, DRYING_MATS, RAIN_PUDDLES, VEGETABLE_GARDENS,
@@ -949,7 +964,17 @@ function actorShadow(c: C, actor: Actor, lights: Lighting) {
   const oldAlpha = c.globalAlpha;
   if (lights.sun) {
     c.globalAlpha = lights.sun * opacity;
-    c.drawImage(cast.canvas, Math.round(x + cast.ox), Math.round(y + cast.oy));
+    if (lights.shadowStretch > 1.005) {
+      c.save();
+      c.translate(Math.round(x), Math.round(y));
+      const s = lights.shadowStretch - 1;
+      // Foot line sits at local y = 0, so horizontal shear + vertical stretch keep feet 100% anchored.
+      c.transform(1, 0, s * 0.72, 1 + s * 0.82, 0, 0);
+      c.drawImage(cast.canvas, cast.ox, cast.oy);
+      c.restore();
+    } else {
+      c.drawImage(cast.canvas, Math.round(x + cast.ox), Math.round(y + cast.oy));
+    }
   }
   c.globalAlpha = lights.ao * opacity / (1 + .1 * lift);
   c.drawImage(contact.canvas, Math.round(x + contact.ox), Math.round(y + contact.oy));
@@ -1141,17 +1166,81 @@ function bakeShadow(img: HTMLImageElement, sprite: Frame, support:Support): Shad
   return { contact, cast };
 }
 
-function lighting(g: GameState, phase:number, flagDrop:number) {
+export interface IsoRenderOptions {
+  lightingSettings?: LightingSettings;
+  emissiveCtx?: CanvasRenderingContext2D | null;
+  paused?: boolean;
+  explicitEventTime?: TimeOfDay | null;
+  hasEventFeedback?: boolean;
+  activeBackend?: ActiveRenderBackend;
+}
+
+export interface IsoLightingDebugSnapshot {
+  enabled: boolean;
+  activeBackend: ActiveRenderBackend;
+  dayNightMode: LightingSettings['dayNightMode'];
+  cycleDurationSec: number;
+  cycleProgress: number;
+  timeSlot: TimeSlot;
+  slotLabelCn: string;
+  effectiveLightPhase: number;
+  overrideReason: OverrideReason;
+  sunAngleStretch: number;
+  bloomIntensity: number;
+  godRaysIntensity: number;
+  shadowContrast: number;
+  colorGrading: number;
+  vignetteIntensity: number;
+  tiltShiftDof: false;
+  emissivePixelsNonZero: boolean;
+  godRayAlpha: number;
+  fireflyCount: number;
+  moteCount: number;
+}
+
+export interface IsoFrameLightingInfo {
+  atmos: AtmosphereGrading;
+  dayNight: DayNightState;
+  emissiveDrawn: boolean;
+  godRayAlpha: number;
+  fireflyCount: number;
+  moteCount: number;
+}
+
+function lighting(
+  g: GameState,
+  phase: number,
+  flagDrop: number,
+  hd2dEnabled = false,
+  shadowContrast = 1,
+  shadowStretch = 1,
+  emissiveCtx: CanvasRenderingContext2D | null = null,
+) {
   const flags = eraFlags(g);
   const overcast = flags.mourning || g.weatherState === 'monsoon_rain' || g.weatherState === 'typhoon_gust';
-  const ao = .22 + (overcast ? .04 : .16)*(1-smoothstep(0,2,phase));
-  const sun = overcast ? 0 : phase <= 1
+  let ao = .22 + (overcast ? .04 : .16)*(1-smoothstep(0,2,phase));
+  let sun = overcast ? 0 : phase <= 1
     ? .35 - .12 * smoothstep(0, 1, phase)
     : .23 * (1 - smoothstep(1, 1.45, phase));
-  return { phase, flagDrop, gain:lampGain(phase), ao, sun, festival:flags.festival, emitters:[] as LightEmitter[],
-    bankLights:[] as LightEmitter[],
-    screen:undefined as {x:number;y:number;w:number;h:number}|undefined,
-    lens:undefined as XY|undefined, porchLamp:false };
+  if (hd2dEnabled) {
+    const sc = Math.max(0, Math.min(1.6, shadowContrast));
+    ao = Math.min(0.58, ao * (0.36 + 0.72 * sc));
+    sun = Math.min(0.56, sun * (0.24 + 0.86 * sc));
+  }
+  return {
+    phase, flagDrop, gain: lampGain(phase), ao, sun,
+    shadowStretch: hd2dEnabled && !overcast ? shadowStretch : 1,
+    hd2dEnabled,
+    bounceBoost: hd2dEnabled ? 1.38 : 1,
+    emissiveCtx: hd2dEnabled ? emissiveCtx : null,
+    emissiveHits: 0,
+    festival: flags.festival,
+    emitters: [] as LightEmitter[],
+    bankLights: [] as LightEmitter[],
+    screen: undefined as {x:number;y:number;w:number;h:number}|undefined,
+    lens: undefined as XY|undefined,
+    porchLamp: false,
+  };
 }
 type Lighting = ReturnType<typeof lighting>;
 
@@ -1173,7 +1262,16 @@ function groundShadow(c:C,a:Vertical,lights:Lighting,t:number) {
   c.scale(scale,scale);
   if (lights.sun>0 && support!=='low') {
     c.globalAlpha=lights.sun;
-    c.drawImage(cast.canvas,cast.ox,cast.oy);
+    if (lights.shadowStretch > 1.005) {
+      c.save();
+      const s = lights.shadowStretch - 1;
+      // Ground foot baseline is at local y = 0; shearing around y = 0 prevents foot detachment.
+      c.transform(1, 0, s * 0.72, 1 + s * 0.82, 0, 0);
+      c.drawImage(cast.canvas, cast.ox, cast.oy);
+      c.restore();
+    } else {
+      c.drawImage(cast.canvas,cast.ox,cast.oy);
+    }
   }
   c.globalAlpha=lights.ao*(support==='low' ? .68 : 1);
   c.drawImage(contact.canvas,contact.ox,contact.oy);
@@ -1258,8 +1356,14 @@ function drawLandmark(c:C,a:Vertical,t:number,lights:Lighting,g:GameState) {
     const w=94,h=43;
     const sx=left+16,sy=top+26;
     lights.screen={x:sx+w/2,y:sy+h/2,w,h};
-    c.fillStyle='rgba(218,236,255,'+lights.gain*(.36+.08*Math.sin(t*47))+')';
+    const screenAlpha = lights.gain*(.36+.08*Math.sin(t*47));
+    c.fillStyle='rgba(218,236,255,'+screenAlpha+')';
     c.fillRect(sx,sy,w,h);
+    if (lights.emissiveCtx) {
+      lights.emissiveCtx.fillStyle='rgba(218,236,255,'+Math.min(1, screenAlpha * 1.45)+')';
+      lights.emissiveCtx.fillRect(sx,sy,w,h);
+      lights.emissiveHits++;
+    }
     lights.emitters.push({x:sx+w/2,y:sy+h/2,radius:w*.8,color:'#d5eaff',coreAlpha:.94,haloAlpha:.14,kind:'cinema'});
   }
 }
@@ -1385,8 +1489,14 @@ function drawObject(c: C, a: Vertical, t: number, g: GameState, lights: Lighting
       } else cell(c,key,x,y,4,3,a.frame,a.row,false,60);
       if (lit && a.row===1 && a.frame===2) {
         lights.screen={x,y:y-28,w:48,h:32};
-        c.fillStyle='rgba(218,236,255,'+lights.gain*(.36+.08*Math.sin(t*47))+')';
+        const screenAlpha = lights.gain*(.36+.08*Math.sin(t*47));
+        c.fillStyle='rgba(218,236,255,'+screenAlpha+')';
         c.fillRect(x-24,y-44,48,32);
+        if (lights.emissiveCtx) {
+          lights.emissiveCtx.fillStyle='rgba(218,236,255,'+Math.min(1, screenAlpha * 1.45)+')';
+          lights.emissiveCtx.fillRect(x-24,y-44,48,32);
+          lights.emissiveHits++;
+        }
         emitters.push({x,y:y-28,radius:95,color:'#d5eaff',coreAlpha:.94,haloAlpha:.14,kind:'cinema'},
           {x,y:y+51,radius:125,color:'#c8dfff',coreAlpha:.56,haloAlpha:.09,kind:'cinema'});
       }
@@ -1495,7 +1605,24 @@ function drawObject(c: C, a: Vertical, t: number, g: GameState, lights: Lighting
     }
     c.globalAlpha = 1;
   }
-  if (img && BUILDING_LIGHTS[key]) drawBuildingWindowLights(c,key,x,y,t,g,emitters,lit,lights.gain,lights.porchLamp && a.id==='hq_granary');
+  if (img && BUILDING_LIGHTS[key]) {
+    const before = emitters.length;
+    drawBuildingWindowLights(
+      c,
+      key,
+      x,
+      y,
+      t,
+      g,
+      emitters,
+      lit,
+      lights.gain,
+      lights.porchLamp && a.id === 'hq_granary',
+      lights.emissiveCtx,
+      lights.bounceBoost,
+    );
+    if (lights.emissiveCtx && emitters.length > before) lights.emissiveHits++;
+  }
   if (key === 'construction_site_v5') {
     for (let i = 0; i < 12; i++) {
       const u = (i / 12 + t * 0.22) % 1;
@@ -1603,7 +1730,161 @@ function radial(c:C, e:LightEmitter, cut:boolean) {
   c.restore();
 }
 
-function lampCone(c:C,x:number,y:number) {
+function drawGodRays(
+  c: C,
+  atmos: AtmosphereGrading,
+  intensity: number,
+  t: number,
+  left: number,
+  top: number,
+  w: number,
+  h: number,
+): number {
+  const alpha = Math.min(0.28, atmos.godRayStrength * intensity * 0.17);
+  if (alpha <= 0.004) return 0;
+  c.save();
+  c.globalCompositeOperation = 'screen';
+  // 7 world-space anchored diagonal sunbeams so panning/zooming glides naturally through shafts.
+  const anchors = [380, 960, 1520, 2060, 2640, 3220, 3780];
+  for (let i = 0; i < anchors.length; i++) {
+    const drift = Math.sin(t * 0.22 + i * 1.37) * 34;
+    const xTop = anchors[i] + drift;
+    const rayW = 115 + (i % 3) * 42;
+    const dx = 760;
+    const y0 = Math.max(0, top - 240);
+    const y1 = Math.min(WORLD_H, top + h + 240);
+    const xAtTop = xTop + (y0 / WORLD_H) * dx;
+    const xAtBot = xTop + (y1 / WORLD_H) * dx;
+    if (Math.max(xAtTop, xAtBot) + rayW < left || Math.min(xAtTop, xAtBot) - rayW > left + w) continue;
+
+    const pulse = 0.78 + 0.22 * Math.sin(t * 0.45 + i * 2.13);
+    const shaftAlpha = alpha * pulse;
+    const angle = Math.atan2(y1 - y0, xAtBot - xAtTop);
+    const len = Math.hypot(xAtBot - xAtTop, y1 - y0);
+
+    c.save();
+    c.translate(xAtTop, y0);
+    c.rotate(angle);
+    // Soft transverse bell-curve gradient across shaft width (no hard beam borders)
+    const grad = c.createLinearGradient(0, -rayW, 0, rayW);
+    grad.addColorStop(0, atmos.godRayColor + '00');
+    grad.addColorStop(0.28, atmos.godRayColor + '36');
+    grad.addColorStop(0.5, atmos.godRayColor + '88');
+    grad.addColorStop(0.72, atmos.godRayColor + '36');
+    grad.addColorStop(1, atmos.godRayColor + '00');
+    c.globalAlpha = shaftAlpha;
+    c.fillStyle = grad;
+    c.fillRect(0, -rayW, len, rayW * 2);
+    c.restore();
+  }
+  c.restore();
+  return alpha;
+}
+
+function drawAtmosphericParticles(
+  c: C,
+  emissiveCtx: C | null,
+  atmos: AtmosphereGrading,
+  intensity: number,
+  t: number,
+  left: number,
+  top: number,
+  w: number,
+  h: number,
+): { moteCount: number; fireflyCount: number } {
+  let moteCount = 0;
+  let fireflyCount = 0;
+  if (intensity <= 0.01) return { moteCount, fireflyCount };
+
+  const moteGain = Math.min(1.2, atmos.moteStrength * intensity);
+  if (moteGain > 0.02) {
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 64; i++) {
+      const bx = noise(i * 41 + 17) * WORLD_W;
+      const by = 260 + noise(i * 67 + 29) * (WORLD_H - 360);
+      const x = ((bx + t * (4 + noise(i) * 5) + Math.sin(t * 0.6 + i) * 14) % WORLD_W + WORLD_W) % WORLD_W;
+      const y = by + Math.sin(t * 0.85 + i * 2.3) * 18;
+      if (x < left - 8 || x > left + w + 8 || y < top - 8 || y > top + h + 8) continue;
+      const shimmerAlpha = (0.28 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.4 + i * 4.1))) * moteGain * 0.52;
+      if (shimmerAlpha < 0.04) continue;
+      moteCount++;
+      c.globalAlpha = shimmerAlpha;
+      c.fillStyle = i % 3 === 0 ? '#fff5cf' : '#ffdfa0';
+      const sz = i % 4 === 0 ? 2 : 1.5;
+      c.fillRect(Math.round(x), Math.round(y), sz, sz);
+    }
+    c.restore();
+  }
+
+  const ffGain = Math.min(1.2, atmos.fireflyStrength * intensity);
+  if (ffGain > 0.02) {
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    if (emissiveCtx) {
+      emissiveCtx.save();
+      emissiveCtx.globalCompositeOperation = 'lighter';
+    }
+    for (let i = 0; i < 42; i++) {
+      const zone = i % 3;
+      const baseX =
+        zone === 0
+          ? 240 + noise(i * 53 + 11) * (WORLD_W - 480)
+          : zone === 1
+            ? 880 + noise(i * 89 + 7) * 2300
+            : 180 + noise(i * 113 + 19) * 3800;
+      const bankY = zone === 0 ? north(baseX) - 22 - noise(i * 23) * 84 : zone === 1 ? south(baseX) + 18 + noise(i * 31) * 90 : 720 + noise(i * 71) * 900;
+      const x = baseX + Math.sin(t * (0.48 + noise(i + 3) * 0.35) + i * 2.7) * 34;
+      const y = bankY + Math.cos(t * (0.62 + noise(i + 9) * 0.4) + i * 1.9) * 20;
+      if (x < left - 12 || x > left + w + 12 || y < top - 12 || y > top + h + 12) continue;
+      const pulse = Math.pow(0.5 + 0.5 * Math.sin(t * (1.8 + noise(i + 5) * 1.2) + i * 5.3), 2.1);
+      const a = pulse * ffGain;
+      if (a < 0.08) continue;
+      fireflyCount++;
+      c.globalAlpha = Math.min(1, a * 0.92);
+      c.fillStyle = '#e7ff84';
+      c.fillRect(Math.round(x), Math.round(y), 2, 2);
+      c.globalAlpha = a * 0.28;
+      c.fillStyle = '#c8f85a';
+      c.fillRect(Math.round(x) - 1, Math.round(y) - 1, 4, 4);
+      if (emissiveCtx) {
+        emissiveCtx.globalAlpha = Math.min(1, a * 0.95);
+        emissiveCtx.fillStyle = '#e2ff78';
+        emissiveCtx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 4, 4);
+      }
+    }
+    c.restore();
+    if (emissiveCtx) emissiveCtx.restore();
+  }
+
+  return { moteCount, fireflyCount };
+}
+
+function emissiveEmitterCore(emissiveCtx: C, e: LightEmitter, gain: number) {
+  if (gain <= 0.01) return;
+  const { x, y, radius: r, color, kind } = e;
+  // Tight, tasteful warm cores so streetlamps & lanterns get silky amber halos without clipping white.
+  const coreScale =
+    kind === 'lamp' ? 0.14 : kind === 'fire' ? 0.24 : kind === 'lantern' ? 0.22 : kind === 'gas' ? 0.18 : kind === 'cinema' ? 0.34 : 0.18;
+  const alphaScale =
+    kind === 'lamp' ? 0.46 : kind === 'fire' ? 0.64 : kind === 'lantern' ? 0.62 : kind === 'gas' ? 0.56 : kind === 'cinema' ? 0.58 : 0.26;
+  const rr = Math.max(7, Math.min(36, r * coreScale));
+  emissiveCtx.save();
+  emissiveCtx.translate(x, y);
+  emissiveCtx.scale(1, e.aspect ?? 1);
+  emissiveCtx.translate(-x, -y);
+  const tint = kind === 'lamp' ? '#ffd278' : color;
+  const g = emissiveCtx.createRadialGradient(x, y, 0, x, y, rr);
+  g.addColorStop(0, tint);
+  g.addColorStop(0.42, tint + '78');
+  g.addColorStop(1, tint + '00');
+  emissiveCtx.globalAlpha = Math.min(0.85, e.coreAlpha * alphaScale);
+  emissiveCtx.fillStyle = g;
+  emissiveCtx.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+  emissiveCtx.restore();
+}
+
+function lampCone(c:C,x:number,y:number,emissiveCtx:C|null=null,gain=1) {
   // Soft feathered bulb glow + layered radial cone + elliptical warm ground pool (no hard trapezoid edges).
   const bulb = c.createRadialGradient(x, y, 0, x, y, 26);
   bulb.addColorStop(0, '#fff8da88');
@@ -1637,27 +1918,45 @@ function lampCone(c:C,x:number,y:number) {
   c.fillRect(-82, -82, 164, 164);
   c.restore();
   oval(c, x, y, 3, 2, '#fff8dc');
+  if (emissiveCtx && gain > 0.01) {
+    emissiveCtx.save();
+    emissiveCtx.globalCompositeOperation = 'lighter';
+    emissiveCtx.globalAlpha = Math.min(0.6, gain * 0.48);
+    const eb = emissiveCtx.createRadialGradient(x, y, 0, x, y, 10);
+    eb.addColorStop(0, '#fff3c4');
+    eb.addColorStop(0.45, '#ffd47880');
+    eb.addColorStop(1, '#ffb84a00');
+    emissiveCtx.fillStyle = eb;
+    emissiveCtx.fillRect(x - 10, y - 10, 20, 20);
+    emissiveCtx.restore();
+  }
 }
 
-function cinemaBeam(c:C,t:number,screen:NonNullable<Lighting['screen']>,[lx,ly]:XY,gain:number) {
+function cinemaBeam(c:C,t:number,screen:NonNullable<Lighting['screen']>,[lx,ly]:XY,gain:number,emissiveCtx:C|null=null) {
   const {x,y,w,h}=screen, top=y-h/2;
-  c.save();
-  c.beginPath(); c.moveTo(lx-2,ly); c.lineTo(x-w/2,top);
-  c.lineTo(x+w/2,top); c.lineTo(lx+2,ly); c.closePath(); c.clip();
-  const beam=c.createLinearGradient(lx,ly,x,top);
-  beam.addColorStop(0,'#c6e1ff58'); beam.addColorStop(.68,'#cce6ff1c'); beam.addColorStop(1,'#ecf6ff30');
-  c.globalAlpha=gain*(.86+.12*Math.sin(Math.floor(t*16)*8.3));
-  c.fillStyle=beam; c.fill();
-  c.fillStyle='#e2f2ff85';
-  for(let i=0;i<42;i++){
-    const u=(noise(i+4)+t*.047)%1;
-    c.fillRect(Math.round(lx+(x-lx+(noise(i+11)-.5)*w)*u+Math.sin(t+i)*2.5),Math.round(ly+(top-ly)*u),1,1);
-  }
-  c.restore();
+  const paintBeam = (ctx: C, alphaScale: number) => {
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(lx-2,ly); ctx.lineTo(x-w/2,top);
+    ctx.lineTo(x+w/2,top); ctx.lineTo(lx+2,ly); ctx.closePath(); ctx.clip();
+    const beam=ctx.createLinearGradient(lx,ly,x,top);
+    beam.addColorStop(0,'#c6e1ff58'); beam.addColorStop(.68,'#cce6ff1c'); beam.addColorStop(1,'#ecf6ff30');
+    ctx.globalAlpha=gain*(.86+.12*Math.sin(Math.floor(t*16)*8.3))*alphaScale;
+    ctx.fillStyle=beam; ctx.fill();
+    if (alphaScale >= 0.9) {
+      ctx.fillStyle='#e2f2ff85';
+      for(let i=0;i<42;i++){
+        const u=(noise(i+4)+t*.047)%1;
+        ctx.fillRect(Math.round(lx+(x-lx+(noise(i+11)-.5)*w)*u+Math.sin(t+i)*2.5),Math.round(ly+(top-ly)*u),1,1);
+      }
+    }
+    ctx.restore();
+  };
+  paintBeam(c, 1);
+  if (emissiveCtx) paintBeam(emissiveCtx, 0.55);
 }
 
 function lightmap(c:C, canvas:HTMLCanvasElement, lights:Lighting, g:GameState, t:number,
-  left:number, top:number, w:number, h:number) {
+  left:number, top:number, w:number, h:number, atmos?: AtmosphereGrading) {
   const width=Math.ceil(w), height=Math.ceil(h);
   if (canvas.width!==width) canvas.width=width;
   if (canvas.height!==height) canvas.height=height;
@@ -1665,11 +1964,17 @@ function lightmap(c:C, canvas:HTMLCanvasElement, lights:Lighting, g:GameState, t
   m.save();
   m.clearRect(0,0,width,height);
   const p=lights.phase;
-  const night=lights.festival==='mid_autumn_harvest'?'#14204894':g.season==='winter'?'#0c1638a3':'#101a3e9e';
   const sky=m.createLinearGradient(0,0,0,height);
-  sky.addColorStop(0,phaseColor(p,'#d9762600','#d976264e',night));
-  sky.addColorStop(.55,phaseColor(p,'#a8542800','#a8542856',night));
-  sky.addColorStop(1,phaseColor(p,'#5e352800','#5e35285a',night));
+  if (lights.hd2dEnabled && atmos) {
+    sky.addColorStop(0, atmos.ambientVeilTop);
+    sky.addColorStop(.55, atmos.ambientVeilMid);
+    sky.addColorStop(1, atmos.ambientVeilBot);
+  } else {
+    const night=lights.festival==='mid_autumn_harvest'?'#14204894':g.season==='winter'?'#0c1638a3':'#101a3e9e';
+    sky.addColorStop(0,phaseColor(p,'#d9762600','#d976264e',night));
+    sky.addColorStop(.55,phaseColor(p,'#a8542800','#a8542856',night));
+    sky.addColorStop(1,phaseColor(p,'#5e352800','#5e35285a',night));
+  }
   m.fillStyle=sky;
   m.fillRect(0,0,width,height);
   m.translate(-left,-top);
@@ -1682,22 +1987,40 @@ function lightmap(c:C, canvas:HTMLCanvasElement, lights:Lighting, g:GameState, t
   c.globalCompositeOperation='source-over';
   c.drawImage(canvas,left,top);
   c.globalCompositeOperation='lighter';
+  const em = lights.emissiveCtx;
+  if (em) {
+    em.save();
+    em.globalCompositeOperation = 'lighter';
+  }
   for (const e of visible) {
     radial(c,e,false);
+    if (em) {
+      emissiveEmitterCore(em, e, lights.gain);
+      lights.emissiveHits++;
+    }
     c.globalAlpha=lights.gain;
-    if (e.kind==='lamp') lampCone(c,e.x,e.y);
+    if (e.kind==='lamp') lampCone(c,e.x,e.y,em,lights.gain);
     if (e.kind==='fire' && e.radius>=100) {
       for (let i=0;i<10;i++) {
         const u=(noise(e.x+i)+t*(.52+noise(i)*.45))%1;
-        c.globalAlpha=(1-u)*.86*lights.gain;
+        const ex = Math.round(e.x+12*(noise(i+7)-.5)+Math.sin(u*6+i)*u*9);
+        const ey = Math.round(e.y-4-u*39);
+        const ea = (1-u)*.86*lights.gain;
+        c.globalAlpha=ea;
         c.fillStyle=i%3?'#ffad44':'#ffdf79';
-        c.fillRect(Math.round(e.x+12*(noise(i+7)-.5)+Math.sin(u*6+i)*u*9),Math.round(e.y-4-u*39),1,2);
+        c.fillRect(ex,ey,1,2);
+        if (em) {
+          em.globalAlpha=ea;
+          em.fillStyle='#ffcf66';
+          em.fillRect(ex,ey,2,2);
+        }
       }
       c.globalAlpha=1;
     }
   }
-  if (lights.screen && lights.lens) cinemaBeam(c,t,lights.screen,lights.lens,lights.gain);
-  if (top<2080 && top+h>1690) riverReflections(c,g,t,lights.bankLights,lights.phase);
+  if (em) em.restore();
+  if (lights.screen && lights.lens) cinemaBeam(c,t,lights.screen,lights.lens,lights.gain,em);
+  if (top<2080 && top+h>1690) riverReflections(c,g,t,lights.bankLights,lights.phase,em);
   c.restore();
 }
 
@@ -1711,6 +2034,29 @@ export function createIsoRenderer() {
     schedule = '';
   let stamp = '',
     scene: ReturnType<typeof landscape> | undefined;
+  const dayNight = createDayNightState();
+  let lastLightingDebug: IsoLightingDebugSnapshot = {
+    enabled: DEFAULT_LIGHTING_SETTINGS.enabled,
+    activeBackend: 'off',
+    dayNightMode: DEFAULT_LIGHTING_SETTINGS.dayNightMode,
+    cycleDurationSec: DEFAULT_LIGHTING_SETTINGS.cycleDurationSec,
+    cycleProgress: dayNight.ambientProgress,
+    timeSlot: dayNight.timeSlot,
+    slotLabelCn: dayNight.slotLabelCn,
+    effectiveLightPhase: dayNight.currentPhase,
+    overrideReason: dayNight.overrideReason,
+    sunAngleStretch: 1,
+    bloomIntensity: DEFAULT_LIGHTING_SETTINGS.bloomIntensity,
+    godRaysIntensity: DEFAULT_LIGHTING_SETTINGS.godRaysIntensity,
+    shadowContrast: DEFAULT_LIGHTING_SETTINGS.shadowContrast,
+    colorGrading: DEFAULT_LIGHTING_SETTINGS.colorGrading,
+    vignetteIntensity: DEFAULT_LIGHTING_SETTINGS.vignetteIntensity,
+    tiltShiftDof: TILT_SHIFT_DOF_SUPPORTED,
+    emissivePixelsNonZero: false,
+    godRayAlpha: 0,
+    fireflyCount: 0,
+    moteCount: 0,
+  };
   const getDebugState = () => ({
     puddleWetness: puddleWetness ?? 0,
     puddleCount: RAIN_PUDDLES.length,
@@ -1719,6 +2065,7 @@ export function createIsoRenderer() {
     pigs: village ? village.agents.filter((a) => a.role === 'pig').length : 0,
     pigkeepers: village ? village.agents.filter((a) => a.role === 'pigkeeper').length : 0,
   });
+  const getLightingDebugState = (): IsoLightingDebugSnapshot => ({ ...lastLightingDebug });
   if (typeof window !== 'undefined') {
     const debugHandle = Object.defineProperties(
       { getState: getDebugState },
@@ -1732,6 +2079,43 @@ export function createIsoRenderer() {
       },
     );
     (window as unknown as { __RED_FLAG_MAP_DEBUG__?: typeof debugHandle }).__RED_FLAG_MAP_DEBUG__ = debugHandle;
+
+    const lightingDebugHandle = Object.defineProperties(
+      {
+        getState: getLightingDebugState,
+        setCycleProgress: (progress: number) => {
+          if (!Number.isFinite(progress)) return;
+          const norm = ((progress % 1) + 1) % 1;
+          dayNight.ambientProgress = norm;
+          dayNight.effectiveProgress = norm;
+          dayNight.transitionActive = false;
+        },
+      },
+      {
+        enabled: { get: () => lastLightingDebug.enabled, enumerable: true },
+        activeBackend: { get: () => lastLightingDebug.activeBackend, enumerable: true },
+        dayNightMode: { get: () => lastLightingDebug.dayNightMode, enumerable: true },
+        cycleDurationSec: { get: () => lastLightingDebug.cycleDurationSec, enumerable: true },
+        cycleProgress: { get: () => lastLightingDebug.cycleProgress, enumerable: true },
+        timeSlot: { get: () => lastLightingDebug.timeSlot, enumerable: true },
+        slotLabelCn: { get: () => lastLightingDebug.slotLabelCn, enumerable: true },
+        effectiveLightPhase: { get: () => lastLightingDebug.effectiveLightPhase, enumerable: true },
+        overrideReason: { get: () => lastLightingDebug.overrideReason, enumerable: true },
+        sunAngleStretch: { get: () => lastLightingDebug.sunAngleStretch, enumerable: true },
+        bloomIntensity: { get: () => lastLightingDebug.bloomIntensity, enumerable: true },
+        godRaysIntensity: { get: () => lastLightingDebug.godRaysIntensity, enumerable: true },
+        shadowContrast: { get: () => lastLightingDebug.shadowContrast, enumerable: true },
+        colorGrading: { get: () => lastLightingDebug.colorGrading, enumerable: true },
+        vignetteIntensity: { get: () => lastLightingDebug.vignetteIntensity, enumerable: true },
+        tiltShiftDof: { get: () => TILT_SHIFT_DOF_SUPPORTED, enumerable: true },
+        emissivePixelsNonZero: { get: () => lastLightingDebug.emissivePixelsNonZero, enumerable: true },
+        godRayAlpha: { get: () => lastLightingDebug.godRayAlpha, enumerable: true },
+        fireflyCount: { get: () => lastLightingDebug.fireflyCount, enumerable: true },
+        moteCount: { get: () => lastLightingDebug.moteCount, enumerable: true },
+      },
+    );
+    (window as unknown as { __RED_FLAG_LIGHTING_DEBUG__?: typeof lightingDebugHandle }).__RED_FLAG_LIGHTING_DEBUG__ =
+      lightingDebugHandle;
   }
   function render(
     c: C,
@@ -1742,8 +2126,12 @@ export function createIsoRenderer() {
     w: number,
     h: number,
     mark: MapNodeId | null,
-  ) {
+    options?: IsoRenderOptions,
+  ): IsoFrameLightingInfo {
     c.imageSmoothingEnabled=false;
+    const settings = options?.lightingSettings ?? DEFAULT_LIGHTING_SETTINGS;
+    const hd2dEnabled = settings.enabled;
+    const emissiveCtx = hd2dEnabled ? (options?.emissiveCtx ?? null) : null;
     const flags=eraFlags(g);
     const goal=flags.finalAssembly?1:flags.nightDebate?2:targetPhase(g);
     const isRain = g.weatherState === 'monsoon_rain' || g.weatherState === 'typhoon_gust';
@@ -1759,9 +2147,32 @@ export function createIsoRenderer() {
       started=t; startPhase=lightPhase; target=goal;
     }
     const span=Math.abs(target-startPhase);
-    lightPhase=span ? startPhase+(target-startPhase)*smoothstep(0,1.1*span,t-started) : target;
+    const legacyPhase = span ? startPhase+(target-startPhase)*smoothstep(0,1.1*span,t-started) : target;
+
+    // Step V16 Day/Night Cycle when HD-2D is enabled; preserve authentic V15 phase when OFF.
+    let atmos: AtmosphereGrading;
+    if (hd2dEnabled) {
+      stepDayNightCycle(dayNight, g, settings, dt, {
+        paused: options?.paused,
+        explicitEventTime: options?.explicitEventTime,
+        hasEventFeedback: options?.hasEventFeedback,
+      });
+      lightPhase = dayNight.currentPhase;
+      atmos = evaluateAtmosphere(dayNight, g);
+    } else {
+      lightPhase = legacyPhase;
+      atmos = evaluateAtmosphere(dayNight, g);
+    }
     mast=Number(flags.mourning);
-    const lights=lighting(g,lightPhase,smoothstep(0,1,mast));
+    const lights=lighting(
+      g,
+      lightPhase,
+      smoothstep(0,1,mast),
+      hd2dEnabled,
+      settings.shadowContrast,
+      atmos.shadowStretch,
+      emissiveCtx,
+    );
     if (!initialized) {
       for (const [key,img] of Object.entries(art))
         if (!/^(tile_|karst_peak|karst_gorge|karst_foothill|rice_|corn_|sugarcane_|slope_|terrace_|forestry_)/.test(key)) pixelsFor(img);
@@ -1809,12 +2220,15 @@ export function createIsoRenderer() {
         c.fillStyle=x%2?'#fff7df':'#ffda55'; c.fillRect(x,y-9,2,2);
       }
     }
-    water(c,g,t,scene.trees,left,top,w,h,lightPhase);
+    water(c,g,t,scene.trees,left,top,w,h,lightPhase,emissiveCtx);
+    if (emissiveCtx && !isRain && ((top < 2080 && top + h > 1690) || (left < 870 && top < 500 && left + w > 230))) {
+      lights.emissiveHits++;
+    }
     if ((puddleWetness ?? 0) > 0.01) {
-      puddles(c,g,t,puddleWetness ?? 0,left,top,w,h,lightPhase);
+      puddles(c,g,t,puddleWetness ?? 0,left,top,w,h,lightPhase,emissiveCtx);
     }
     if (top < 182) {
-      c.fillStyle = phaseColor(lightPhase,'#bcd8cf','#e49752','#3c4e75');
+      c.fillStyle = hd2dEnabled ? atmos.skyColor : phaseColor(lightPhase,'#bcd8cf','#e49752','#3c4e75');
       c.fillRect(0, 0, WORLD_W, 182);
     }
     const list: Vertical[] = scene.objects.filter((a) => {
@@ -1878,6 +2292,16 @@ export function createIsoRenderer() {
     }
     drawGrid(c,g);
     atmosphere(c,g,t,left,top,w,h);
+    let godRayAlpha = 0;
+    let moteCount = 0;
+    let fireflyCount = 0;
+    if (hd2dEnabled) {
+      godRayAlpha = drawGodRays(c, atmos, settings.godRaysIntensity, t, left, top, w, h);
+      const counts = drawAtmosphericParticles(c, emissiveCtx, atmos, settings.godRaysIntensity, t, left, top, w, h);
+      moteCount = counts.moteCount;
+      fireflyCount = counts.fireflyCount;
+      if (fireflyCount > 0 && emissiveCtx) lights.emissiveHits += fireflyCount;
+    }
     if (mark) {
       const { x, y } = getMapAnchor(mark);
       for (let i = 0; i < 14; i++) {
@@ -1887,7 +2311,7 @@ export function createIsoRenderer() {
     }
     if (top < 225) {
       const fog = c.createLinearGradient(0, 0, 0, 225);
-      const mist = phaseColor(lightPhase,'#cfe5dc','#d9894c','#2b3c60');
+      const mist = hd2dEnabled ? atmos.mistColor : phaseColor(lightPhase,'#cfe5dc','#d9894c','#2b3c60');
       fog.addColorStop(0, mist+'ba');
       fog.addColorStop(1, mist+'00');
       c.fillStyle = fog;
@@ -1914,11 +2338,37 @@ export function createIsoRenderer() {
         );
     }
     if (lightPhase>.01 && w>0 && h>0)
-      lightmap(c,lightCanvas??=document.createElement('canvas'),lights,g,t,left,top,w,h);
+      lightmap(c,lightCanvas??=document.createElement('canvas'),lights,g,t,left,top,w,h,hd2dEnabled ? atmos : undefined);
+
+    const emissiveDrawn = lights.emissiveHits > 0;
+    lastLightingDebug = {
+      enabled: hd2dEnabled,
+      activeBackend: hd2dEnabled ? (options?.activeBackend ?? 'canvas2d') : 'off',
+      dayNightMode: settings.dayNightMode,
+      cycleDurationSec: settings.cycleDurationSec,
+      cycleProgress: Number(dayNight.ambientProgress.toFixed(4)),
+      timeSlot: hd2dEnabled ? dayNight.timeSlot : lightPhase >= 1.5 ? 'deep_night' : lightPhase >= 0.5 ? 'dusk' : 'day',
+      slotLabelCn: hd2dEnabled ? dayNight.slotLabelCn : lightPhase >= 1.5 ? '灯火深宵' : lightPhase >= 0.5 ? '傍晚暮色' : '明朗正午',
+      effectiveLightPhase: Number(lightPhase.toFixed(4)),
+      overrideReason: hd2dEnabled ? dayNight.overrideReason : 'none',
+      sunAngleStretch: Number(lights.shadowStretch.toFixed(3)),
+      bloomIntensity: settings.bloomIntensity,
+      godRaysIntensity: settings.godRaysIntensity,
+      shadowContrast: settings.shadowContrast,
+      colorGrading: settings.colorGrading,
+      vignetteIntensity: settings.vignetteIntensity,
+      tiltShiftDof: TILT_SHIFT_DOF_SUPPORTED,
+      emissivePixelsNonZero: emissiveDrawn,
+      godRayAlpha: Number(godRayAlpha.toFixed(4)),
+      fireflyCount,
+      moteCount,
+    };
+    return { atmos, dayNight, emissiveDrawn, godRayAlpha, fireflyCount, moteCount };
   }
   return Object.defineProperties(render, {
     lightPhase: { get: () => lightPhase },
     puddleWetness: { get: () => puddleWetness ?? 0 },
     debugState: { get: getDebugState },
+    lightingDebugState: { get: getLightingDebugState },
   });
 }

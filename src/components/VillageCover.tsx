@@ -1,34 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, FolderOpen, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
-import { audioManager } from '../utils/audioManager';
+import { useState } from 'react';
+import { ArrowRight, FolderOpen, Settings, Volume2, VolumeX } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
 
-const volumeLabels = {bgm: '配乐', ambient: '环境', sfx: '动作'};
-
 export function SoundPanel() {
-  const muted = useGameStore(s=>s.game.muted);
-  const toggle = useGameStore(s=>s.toggleMute);
-  const [open,setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(()=>{
-    if(!open) return;
-    const blur = (e:PointerEvent)=>{if(!ref.current?.contains(e.target as Node))setOpen(false)};
-    const escape = (e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false)};
-    window.addEventListener('pointerdown',blur);
-    window.addEventListener('keydown',escape);
-    return ()=>{window.removeEventListener('pointerdown',blur);window.removeEventListener('keydown',escape)};
-  },[open]);
-  return <div className="sound" ref={ref}>
-    <button title={muted?'开启声音':'静音'} onClick={toggle}>{muted?<VolumeX/>:<Volume2/>}</button>
-    <button title="调节音量" aria-expanded={open} onClick={()=>setOpen(!open)}><SlidersHorizontal/></button>
-    {open && <div className="mix">
-      <b>{muted?'已静音':'声音调节'}</b>
-      {(['bgm','ambient','sfx'] as const).map(bus=><label key={bus}>{volumeLabels[bus]}
-        <input type="range" min={0} max={100} defaultValue={Math.round(audioManager.volume(bus)*100)}
-          onChange={e=>audioManager.volume(bus,e.target.valueAsNumber/100)}
-          onPointerUp={()=>{if(bus==='sfx')audioManager.playSfx('abacus')}}/>
-      </label>)}
-    </div>}
+  const muted = useGameStore(s => s.game.muted);
+  const toggle = useGameStore(s => s.toggleMute);
+  const settingsOpen = useGameStore(s => s.settingsOpen);
+  const setSettingsOpen = useGameStore(s => s.setSettingsOpen);
+  return <div className="sound">
+    <button type="button" title={muted ? '开启声音' : '静音'} aria-label={muted ? '开启声音' : '静音'} onClick={toggle}>
+      {muted ? <VolumeX /> : <Volume2 />}
+    </button>
+    <button
+      type="button"
+      title="系统设置（Esc）"
+      aria-label="系统设置"
+      aria-expanded={settingsOpen}
+      data-action="open-settings"
+      onClick={() => setSettingsOpen(!settingsOpen)}
+    >
+      <Settings />
+    </button>
   </div>;
 }
 

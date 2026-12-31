@@ -115,11 +115,12 @@ export function CadreDebateModal() {
     }
   }
 
-  // Space / Enter keyboard control (strictly paused while briefcase or another modal is open).
+  // Space / Enter keyboard control (strictly paused while briefcase or settings modal is open).
   useEffect(() => {
     if (!active || briefcaseOpen) return;
     if (!playingQueue && !intro && !(d?.stage === 'cross_exam' && !counter && !complete)) return;
     function onKey(e: KeyboardEvent) {
+      if (useGameStore.getState().settingsOpen) return;
       if (e.key !== ' ' && e.key !== 'Enter') return;
       if (e.target instanceof Element && e.target.closest('button:not(.hall-court-line),details,summary')) return;
       e.preventDefault();

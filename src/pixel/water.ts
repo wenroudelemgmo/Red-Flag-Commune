@@ -19,31 +19,49 @@ function waterPalette(g?: GameState, p = targetPhase(g)) {
 type Palette = ReturnType<typeof waterPalette>;
 
 // Reflections can remain visible when the actual lamps are just above the viewport.
-export function riverReflections(c:C,g:GameState,t:number,lights:LightEmitter[],lightPhase=targetPhase(g)) {
+export function riverReflections(c:C,g:GameState,t:number,lights:LightEmitter[],lightPhase=targetPhase(g),emissiveCtx:C|null=null) {
+  const mask = waterways(g.nodes.water_canal.level).river.mask;
   c.save();
-  c.clip(waterways(g.nodes.water_canal.level).river.mask);
+  c.clip(mask);
+  if (emissiveCtx) emissiveCtx.save();
   const gain=lampGain(lightPhase);
   for (const e of lights) {
     const bank=north(e.x), distance=bank-e.y;
     if (distance<0 || distance>e.radius+75 || e.radius<80 || e.kind==='cinema') continue;
     c.fillStyle=e.color;
+    if (emissiveCtx) emissiveCtx.fillStyle=e.color;
     for(let i=0;i<31;i++) {
       const u=i/30, phase=t*2.8+i*1.7+e.x;
       const x=e.x+Math.sin(phase)*5+(noise(i+e.x)-.5)*(14+u*27);
       const width=Math.round((5+noise(i+3)*15)*(1-.58*u));
       const glint=e.kind==='lamp' ? .76 : .33;
-      c.globalAlpha=gain*e.coreAlpha*(glint+.14*Math.sin(phase*.7))*(1-.82*u);
-      c.fillRect(Math.round(x-width/2),Math.round(bank+8+66*u),width,1+(i%3===0?1:0));
+      const alpha=gain*e.coreAlpha*(glint+.14*Math.sin(phase*.7))*(1-.82*u);
+      const rx=Math.round(x-width/2), ry=Math.round(bank+8+66*u), rh=1+(i%3===0?1:0);
+      c.globalAlpha=alpha;
+      c.fillRect(rx,ry,width,rh);
+      if (emissiveCtx && alpha > 0.1) {
+        // Exact O(1) analytic river-bank containment (avoids 16k-vertex Path2D clip on scaled emissive canvas).
+        const ryTop = Math.max(north(rx), north(rx + width));
+        const ryBot = Math.min(south(rx), south(rx + width));
+        if (ry >= ryTop && ry + rh + 1 <= ryBot) {
+          emissiveCtx.globalAlpha=Math.min(0.75, alpha * 0.7);
+          emissiveCtx.fillRect(rx,ry,width,rh + 1);
+        }
+      }
     }
   }
   c.restore();
+  if (emissiveCtx) emissiveCtx.restore();
 }
 
 // A scanline reflection and a short train of highlights advect along each run's centre.
-function shimmer(c:C,s:Surface,t:number,count:number,speed:number,broken=false,paths:XY[][]=[],palette:Palette=waterPalette()){
+function shimmer(c:C,s:Surface,t:number,count:number,speed:number,broken=false,paths:XY[][]=[],palette:Palette=waterPalette(),emissiveCtx:C|null=null){
   c.save(); c.clip(s.mask);
   c.fillStyle=palette.shade; c.fill(s.mask);
+  if (emissiveCtx) { emissiveCtx.save(); emissiveCtx.fillStyle=palette.glint; }
   const {runs,horizontal}=s;
+  const runFirst = runs.length ? runs[0][0] : 0;
+  const runLast = runs.length ? runs[runs.length - 1][0] : -1;
   for(let i=0;i<count;i++){
     const j=Math.floor((noise(i+19)*runs.length+t*speed)%runs.length);
     const [u,a,b]=runs[j];
@@ -54,15 +72,28 @@ function shimmer(c:C,s:Surface,t:number,count:number,speed:number,broken=false,p
     const wave=Math.sin(t*2.4+i);
     c.fillStyle=i%2?'#183f532f':palette.ripple;
     c.fillRect(x+Math.round(wave*2)-3,y,6,2);
-    c.fillStyle=wave>.78?(palette.glint):(palette.ripple);
+    const isGlint = wave>.78;
+    c.fillStyle=isGlint?(palette.glint):(palette.ripple);
     for(let k=0;k<4 && j+k<runs.length;k++){
       const [q,l,h]=runs[j+k];
       if(broken && drySection(q)) break;
       const d=v+Math.round((l+h-a-b)/2);
-      c.fillRect(horizontal?d:q,horizontal?q:d,1+(i%2),1);
+      const gx=horizontal?d:q, gy=horizontal?q:d, gw=1+(i%2);
+      c.fillRect(gx,gy,gw,1);
+      if (emissiveCtx && isGlint && k===0) {
+        // Exact O(1) surface-run containment without re-rasterizing complex Path2D masks.
+        const insideRun = horizontal
+          ? (gx - 1 >= l && gx + gw + 1 <= h && gy >= runFirst && gy + 2 <= runLast)
+          : (gy >= l && gy + 2 <= h && gx - 1 >= runFirst && gx + gw + 1 <= runLast);
+        if (insideRun) {
+          emissiveCtx.globalAlpha = 0.58;
+          emissiveCtx.fillRect(gx-1,gy,gw+2,2);
+        }
+      }
     }
   }
   c.restore();
+  if (emissiveCtx) emissiveCtx.restore();
 }
 export function wake(c:C,x:number,y:number,t:number){
   c.save(); c.clip(waterways(1).river.mask); foam(c,x,y,t,54); c.restore();
@@ -79,28 +110,30 @@ export function foam(c: C, x: number, y: number, t: number, size: number) {
     );
   }
 }
-export function water(c:C,g:GameState,t:number,trees:ObjectAt[],left=0,top=0,w=WORLD_W,h=Infinity,lightPhase=targetPhase(g)){
+export function water(c:C,g:GameState,t:number,trees:ObjectAt[],left=0,top=0,w=WORLD_W,h=Infinity,lightPhase=targetPhase(g),emissiveCtx:C|null=null){
   const map=waterways(g.nodes.water_canal.level);
   const palette=waterPalette(g,lightPhase);
-  if(top<2080 && top+h>1690) riverLight(c,t,trees,map.river,palette);
-  if(left<870 && top<500 && left+w>230) lakeLight(c,t,trees,map.lake,palette);
+  const glintCtx = g.weatherState === 'monsoon_rain' || g.weatherState === 'typhoon_gust' ? null : emissiveCtx;
+  if(top<2080 && top+h>1690) riverLight(c,t,trees,map.river,palette,glintCtx);
+  if(left<870 && top<500 && left+w>230) lakeLight(c,t,trees,map.lake,palette,glintCtx);
   if(left<610 && top+h>=585){
-    shimmer(c,map.brook,t,215,38,false,[],palette);
-    shimmer(c,map.plunge,t,45,16,false,[],palette);
+    shimmer(c,map.brook,t,215,38,false,[],palette,glintCtx);
+    shimmer(c,map.plunge,t,45,16,false,[],palette,glintCtx);
   }
   if(top<620 && top+h>260){
-    for(const reach of map.ditch) shimmer(c,reach,t,Math.ceil(reach.runs.length/8),32,dry(g),[],palette);
-    if(!dry(g)) shimmer(c,map.tail,t,9,22,false,[],palette);
+    for(const reach of map.ditch) shimmer(c,reach,t,Math.ceil(reach.runs.length/8),32,dry(g),[],palette,glintCtx);
+    if(!dry(g)) shimmer(c,map.tail,t,9,22,false,[],palette,glintCtx);
   }
   for(const f of fields){
     if(f.left>left+w || f.right<left) continue;
     const film=paddy(f,g);
-    if(film) shimmer(c,film,t,Math.ceil((f.right-f.left)/34),3,false,ridges(f,g.disposalAct5.landSplitSigned).paths,palette);
+    if(film) shimmer(c,film,t,Math.ceil((f.right-f.left)/34),3,false,ridges(f,g.disposalAct5.landSplitSigned).paths,palette,glintCtx);
   }
 }
-function riverLight(c:C,t:number,trees:ObjectAt[],s:Surface,palette:Palette){
+function riverLight(c:C,t:number,trees:ObjectAt[],s:Surface,palette:Palette,emissiveCtx:C|null=null){
   c.save();
   c.clip(s.mask);
+  if (emissiveCtx) { emissiveCtx.save(); emissiveCtx.fillStyle = palette.glint; }
   c.fillStyle=palette.shade; c.fillRect(0,1660,WORLD_W,450);
   // Reflect native horizontal scanlines, offset independently by surface ripples.
   for (const a of trees) {
@@ -139,12 +172,26 @@ function riverLight(c:C,t:number,trees:ObjectAt[],s:Surface,palette:Palette){
     const x = Math.floor((noise(i) * WORLD_W + t * (13 + noise(i + 11) * 22)) % WORLD_W);
     const y = Math.round(north(x) + 8 + (south(x) - north(x) - 20) * noise(i + 13));
     const pulse = Math.sin(t * 3 + i * 71);
-    c.fillStyle = i%4===0 && pulse>.45 ? palette.glint : palette.ripple;
+    const brightGlint = i % 4 === 0 && pulse > 0.45;
+    c.fillStyle = brightGlint ? palette.glint : palette.ripple;
     const w = Math.round(8 + pulse * 6);
     c.fillRect(x, y, w, 1);
-    if (!(i % 5) && pulse > 0.78) {
+    const starSparkle = !(i % 5) && pulse > 0.78;
+    if (starSparkle) {
       c.fillRect(x + 4, y - 2, 1, 5);
       c.fillRect(x + 2, y - 1, 5, 2);
+    }
+    if (emissiveCtx && (starSparkle || (i % 8 === 0 && pulse > 0.76))) {
+      const ew = Math.max(4, w - 2);
+      const ryTop = Math.max(north(x + 1), north(x + 1 + ew));
+      const ryBot = Math.min(south(x + 1), south(x + 1 + ew));
+      if (y - 3 >= ryTop && y + 4 <= ryBot) {
+        emissiveCtx.globalAlpha = starSparkle ? 0.85 : 0.48;
+        emissiveCtx.fillRect(x + 1, y - 1, ew, 2);
+        if (starSparkle) {
+          emissiveCtx.fillRect(x + 3, y - 3, 3, 7);
+        }
+      }
     }
   }
   for (const a of stones) {
@@ -153,10 +200,12 @@ function riverLight(c:C,t:number,trees:ObjectAt[],s:Surface,palette:Palette){
   }
   for (const [x,y] of pierFoam) foam(c,x,y,t,36);
   c.restore();
+  if (emissiveCtx) emissiveCtx.restore();
 }
-function lakeLight(c:C,t:number,trees:ObjectAt[],s:Surface,palette:Palette){
+function lakeLight(c:C,t:number,trees:ObjectAt[],s:Surface,palette:Palette,emissiveCtx:C|null=null){
   c.save();
   c.clip(s.mask);
+  if (emissiveCtx) { emissiveCtx.save(); emissiveCtx.fillStyle = palette.glint; }
   c.fillStyle=palette.shade; c.fillRect(230,0,640,500);
   for (const a of [
     ...trees.filter((a) => a.x < 870 && a.y < 260),
@@ -185,12 +234,32 @@ function lakeLight(c:C,t:number,trees:ObjectAt[],s:Surface,palette:Palette){
     const x = Math.floor(230 + ((noise(i) * 640 + t * 12) % 640)),
       y = Math.round(195 + noise(i + 16) * 260 + Math.sin(t + i) * 2);
     const p = Math.sin(t * 2 + i);
-    c.fillStyle = i % 11 === 0 && p > 0.5 ? (palette.glint) : i % 3 ? (palette.ripple) : '#11466352';
+    const isGlint = i % 11 === 0 && p > 0.5;
+    c.fillStyle = isGlint ? (palette.glint) : i % 3 ? (palette.ripple) : '#11466352';
     c.fillRect(x, y, 6 + Math.round(p * 4), 1);
-    if (i % 17 === 0 && p > 0.6) c.fillRect(x + 4, y - 2, 1, 5);
-    else if (i % 4 === 0) c.fillRect(x + 5, y - 1, 7, 1);
+    if (i % 17 === 0 && p > 0.6) {
+      c.fillRect(x + 4, y - 2, 1, 5);
+      if (emissiveCtx && x + 2 >= 230 && x + 7 <= 870) {
+        // Exact O(1) elliptical lake shoreline check so zero glints leak onto dry karst cliffs/dam.
+        const [ly0L, ly1L] = lake(x + 2);
+        const [ly0R, ly1R] = lake(x + 7);
+        if (y - 2 >= Math.max(ly0L, ly0R) && y + 3 <= Math.min(ly1L, ly1R)) {
+          emissiveCtx.globalAlpha = 0.72;
+          emissiveCtx.fillRect(x + 2, y - 2, 5, 5);
+        }
+      }
+    } else if (i % 4 === 0) c.fillRect(x + 5, y - 1, 7, 1);
+    else if (emissiveCtx && isGlint && p > 0.74 && x >= 230 && x + 6 <= 870) {
+      const [ly0L, ly1L] = lake(x);
+      const [ly0R, ly1R] = lake(x + 6);
+      if (y >= Math.max(ly0L, ly0R) && y + 2 <= Math.min(ly1L, ly1R)) {
+        emissiveCtx.globalAlpha = 0.45;
+        emissiveCtx.fillRect(x, y, 6, 2);
+      }
+    }
   }
   c.restore();
+  if (emissiveCtx) emissiveCtx.restore();
 }
 
 const falls=new Map<number,Surface>();
@@ -372,6 +441,7 @@ export function puddles(
   w = WORLD_W,
   h = Infinity,
   lightPhase = targetPhase(g),
+  emissiveCtx: C | null = null,
 ) {
   if (wetness <= 0.01) return;
   const list = (puddleCache ??= buildPuddles());
@@ -402,6 +472,13 @@ export function puddles(
     const erx = Math.max(2, p.rx * scale);
     const ery = Math.max(1, p.ry * scale);
     // Animated pixel shimmer glints matching river/paddy waterPalette.
+    const puddleEmissive = emissiveCtx && !raining ? emissiveCtx : null;
+    const firstRunX = p.surf.runs.length ? p.surf.runs[0][0] : 0;
+    if (puddleEmissive) {
+      puddleEmissive.save();
+      puddleEmissive.globalAlpha = alpha * 0.52;
+      puddleEmissive.fillStyle = palette.glint;
+    }
     for (let i = 0; i < 6; i++) {
       const u = (noise(idx * 37 + i) + t * 0.12) % 1;
       const gx = Math.round(p.x + (u * 2 - 1) * erx * 0.85);
@@ -409,7 +486,19 @@ export function puddles(
       const wave = Math.sin(t * 2.6 + idx + i * 1.7);
       c.fillStyle = wave > 0.55 ? palette.glint : palette.ripple;
       c.fillRect(gx, gy, 3 + (i % 3), 1);
+      if (puddleEmissive && wave > 0.78) {
+        const lx0 = Math.floor((gx - dx) / sx);
+        const lx1 = Math.ceil((gx + 4 - dx) / sx);
+        const ly0 = (gy - dy) / sy;
+        const ly1 = (gy + 2 - dy) / sy;
+        const r0 = p.surf.runs[lx0 - firstRunX];
+        const r1 = p.surf.runs[lx1 - firstRunX];
+        if (r0 && r1 && r0[2] > r0[1] && r1[2] > r1[1] && ly0 >= r0[1] && ly1 <= r0[2] && ly0 >= r1[1] && ly1 <= r1[2]) {
+          puddleEmissive.fillRect(gx, gy, 4, 2);
+        }
+      }
     }
+    if (puddleEmissive) puddleEmissive.restore();
     // Concentric pixel raindrop ripples during active rainfall.
     if (raining) {
       const drops = g.weatherState === 'typhoon_gust' ? 3 : 2;

@@ -164,6 +164,7 @@ function FinalArchiveContent() {
   useEffect(() => {
     if (stage !== 'epilogues') return;
     const onKey = (e: KeyboardEvent) => {
+      if (useGameStore.getState().settingsOpen) return;
       if (e.target instanceof Element && e.target.closest('button:not(.epilogue-prose-btn),input,textarea,select')) {
         return;
       }

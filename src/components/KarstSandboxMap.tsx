@@ -5,6 +5,7 @@ import type { CropFocus, MapNodeId, MapNodeState } from '../engine/types';
 import { getNextBlueprint } from '../data';
 import { computeHydraulicEffectiveCoverage } from '../engine';
 import { createIsoRenderer, hitIsoNode, getMapAnchor, isNodeVisibleOnMap } from '../pixel/isoRenderer';
+import { HD2DPostProcessor } from '../pixel/hd2dPost';
 import { preloadIsoSprites, getIsoSpriteProgress } from '../pixel/isoSprites';
 import { WORLD_W, WORLD_H, PIGSTY_ZONE, NODE_ANCHORS, eraFlags } from '../pixel/isoWorld';
 
@@ -72,7 +73,9 @@ const zone: Record<string, MapNodeId> = {
   canyon: 'water_reservoir',
   峡谷水库: 'water_reservoir',
 };
-export const KarstSandboxMap: React.FC = () => {
+export const KarstSandboxMap: React.FC<{ policiesOpen?: boolean }> = ({ policiesOpen = false }) => {
+  const policiesOpenRef = useRef(policiesOpen);
+  policiesOpenRef.current = policiesOpen;
   const game = useGameStore((s) => s.game),
     selected = useGameStore((s) => s.selectedNodeId);
   const sessionId = useGameStore(s => s.sessionId);
@@ -119,6 +122,11 @@ export const KarstSandboxMap: React.FC = () => {
     if (!c) return;
     setActiveZone('红旗村部');
     const renderer = createIsoRenderer();
+    const post = new HD2DPostProcessor();
+    const sceneCanvas = document.createElement('canvas');
+    const sceneCtx = sceneCanvas.getContext('2d', { alpha: false })!;
+    const emissiveCanvas = document.createElement('canvas');
+    const emissiveCtx = emissiveCanvas.getContext('2d')!;
     let w = el.clientWidth,
       h = el.clientHeight,
       zoom = 1,
@@ -342,6 +350,7 @@ export const KarstSandboxMap: React.FC = () => {
           e.altKey ||
           e.metaKey ||
           e.ctrlKey ||
+          st.settingsOpen ||
           st.assemblyModalOpen ||
           st.ledgerModalOpen ||
           st.infraSupplyModalOpen ||
@@ -352,10 +361,6 @@ export const KarstSandboxMap: React.FC = () => {
             e.target.closest('input,textarea,select,[contenteditable=true],[role=dialog]'))
         )
           return;
-        if (e.key === 'Escape') {
-          selectNode(null);
-          return;
-        }
         if (e.key === '+' || e.key === '-') {
           controller.current(e.key === '+' ? '2×' : '1×');
           return;
@@ -489,11 +494,6 @@ export const KarstSandboxMap: React.FC = () => {
       const top = meeting
         ? Math.round(clamp(1198 * scale - meetingCentre, 0, Math.max(0, WORLD_H * scale - h)))
         : Math.round(cy * scale - h / 2);
-      if(meeting){
-        c.resetTransform(); c.fillStyle='#26251e'; c.fillRect(0,0,w,h);
-      }
-      c.imageSmoothingEnabled = false;
-      c.setTransform(scale, 0, 0, scale, -left, -top);
       const fbId = s.eventFeedback?.eventId;
       const isFinalReceipt = fbId === 'v13_final_1983_mass_assembly';
       const isMassReceipt = Boolean(fbId?.startsWith('v12_mass_') || fbId?.startsWith('v13_mass_'));
@@ -509,16 +509,98 @@ export const KarstSandboxMap: React.FC = () => {
           : effectiveTimeOfDay === s.game.timeOfDay
             ? s.game
             : { ...s.game, timeOfDay: effectiveTimeOfDay };
-      renderer(
-        c,
-        renderGame,
-        clock,
-        left / scale,
-        top / scale,
-        w / scale,
-        h / scale,
-        s.upgradeCelebration?.nodeId ?? null,
-      );
+      const lightingSettings = s.lighting;
+      const activeBackend = post.resolveActiveBackend(lightingSettings);
+      const mapPaused =
+        s.settingsOpen ||
+        policiesOpenRef.current ||
+        s.eventFeedback !== null ||
+        s.activeRedHeaderDocId !== null ||
+        s.openingIntroOpen ||
+        s.assemblyModalOpen ||
+        s.ledgerModalOpen ||
+        s.infraSupplyModalOpen ||
+        s.briefcaseOpen;
+      const explicitEventTime = isFinalReceipt
+        ? ('dusk' as const)
+        : isMassReceipt
+          ? ('night' as const)
+          : s.eventFeedback
+            ? s.eventFeedbackExplicitTime
+            : s.game.phase === 'event_modal' && s.game.activeEvent
+              ? (s.game.activeEvent.timeOfDay ?? (s.game.activeEvent.venue === 'evening_committee' ? 'night' : null))
+              : null;
+
+      if (!lightingSettings.enabled || activeBackend === 'off') {
+        if (meeting) {
+          c.resetTransform();
+          c.fillStyle = '#26251e';
+          c.fillRect(0, 0, w, h);
+        }
+        c.imageSmoothingEnabled = false;
+        c.setTransform(scale, 0, 0, scale, -left, -top);
+        renderer(
+          c,
+          renderGame,
+          clock,
+          left / scale,
+          top / scale,
+          w / scale,
+          h / scale,
+          s.upgradeCelebration?.nodeId ?? null,
+          {
+            lightingSettings,
+            emissiveCtx: null,
+            paused: mapPaused,
+            explicitEventTime,
+            hasEventFeedback: s.eventFeedback !== null,
+            activeBackend: 'off',
+          },
+        );
+      } else {
+        const ew = Math.max(2, Math.ceil(w * 0.5));
+        const eh = Math.max(2, Math.ceil(h * 0.5));
+        if (sceneCanvas.width !== w || sceneCanvas.height !== h) {
+          sceneCanvas.width = w;
+          sceneCanvas.height = h;
+        }
+        if (emissiveCanvas.width !== ew || emissiveCanvas.height !== eh) {
+          emissiveCanvas.width = ew;
+          emissiveCanvas.height = eh;
+        }
+        if (meeting) {
+          sceneCtx.resetTransform();
+          sceneCtx.fillStyle = '#26251e';
+          sceneCtx.fillRect(0, 0, w, h);
+        }
+        sceneCtx.imageSmoothingEnabled = false;
+        sceneCtx.setTransform(scale, 0, 0, scale, -left, -top);
+
+        emissiveCtx.resetTransform();
+        emissiveCtx.clearRect(0, 0, ew, eh);
+        emissiveCtx.imageSmoothingEnabled = false;
+        emissiveCtx.setTransform(scale * 0.5, 0, 0, scale * 0.5, -left * 0.5, -top * 0.5);
+
+        const frameInfo = renderer(
+          sceneCtx,
+          renderGame,
+          clock,
+          left / scale,
+          top / scale,
+          w / scale,
+          h / scale,
+          s.upgradeCelebration?.nodeId ?? null,
+          {
+            lightingSettings,
+            emissiveCtx,
+            paused: mapPaused,
+            explicitEventTime,
+            hasEventFeedback: s.eventFeedback !== null,
+            activeBackend,
+          },
+        );
+        post.render(c, sceneCanvas, emissiveCanvas, lightingSettings, frameInfo.atmos);
+      }
       layoutLabels();
     };
     raf = requestAnimationFrame(draw);
@@ -526,7 +608,9 @@ export const KarstSandboxMap: React.FC = () => {
       cancelAnimationFrame(raf);
       abort.abort();
       obs.disconnect();
+      post.dispose();
       if (window.__RED_FLAG_MAP_CAMERA__ === api) delete window.__RED_FLAG_MAP_CAMERA__;
+      delete (window as unknown as { __RED_FLAG_LIGHTING_DEBUG__?: unknown }).__RED_FLAG_LIGHTING_DEBUG__;
     };
   }, [selectNode, sessionId]);
   useEffect(() => {

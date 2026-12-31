@@ -113,6 +113,7 @@ function SequentialVoices({
   useEffect(() => {
     if (done || !current) return;
     const onKey = (e: KeyboardEvent) => {
+      if (useGameStore.getState().settingsOpen) return;
       if (e.target instanceof Element && e.target.closest('button:not(.cut-quote-btn),input,textarea,select,summary')) {
         return;
       }

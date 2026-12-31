@@ -79,6 +79,8 @@ export function drawBuildingWindowLights(
   c: CanvasRenderingContext2D, key: string, x: number, y: number, t: number,
   g: GameState, emitters: LightEmitter[], active: boolean, nightGain = lampGain(targetPhase(g)),
   porchLamp = false,
+  emissiveCtx: CanvasRenderingContext2D | null = null,
+  bounceBoost = 1,
 ): void {
   const defs = BUILDING_LIGHTS[key], img = art[key];
   if (!active || !defs || !img || !nightGain) return;
@@ -100,31 +102,35 @@ export function drawBuildingWindowLights(
     const flicker = fire ? .055*Math.sin(t*9+x)+.03*Math.sin(t*17+y) : electric ? 0 : .03*Math.sin(t*2.2+seed*25);
     const base = watch ? .64 : thrifty ? .81+.05*seed : .86+.1*seed;
     const intensity = Math.min(1, gain*(base+flicker))*dim;
-    c.save();
-    c.translate(cx,cy);
-    c.transform(1,slope,0,1,0,0);
-    c.scale(Math.max(1,w-2)/2,Math.max(1,(h-2)/2));
-    c.globalAlpha = intensity;
-    const glow = door ? c.createLinearGradient(0,-1,0,1) :
-      c.createRadialGradient(0,.12,0,0,0,fire ? 1 : 1.46);
-    if (door) {
-      // Backlit interiors remain dark at the lintel. The brightest band meets the step.
-      glow.addColorStop(0,'#9c4b2016');
-      glow.addColorStop(.55,'#e88c395c');
-      glow.addColorStop(1,warm+'c4');
-    } else {
-      glow.addColorStop(0,fire ? '#fff1ba' : warm+'e0');
-      glow.addColorStop(.62,fire ? '#ff993ca6' : '#ffad48a6');
-      glow.addColorStop(1,fire ? '#ff751000' : '#b85b2232');
-    }
-    c.fillStyle = glow;
-    c.fillRect(-1,-1,2,2);
-    if (!fire) {
-      c.globalCompositeOperation = 'lighter';
-      c.fillStyle = '#ffb35138';
-      c.fillRect(-1,1-2/Math.max(2,h-2),2,2/Math.max(2,h-2));
-    }
-    c.restore();
+    const paintPane = (ctx: CanvasRenderingContext2D, emissivePass: boolean) => {
+      ctx.save();
+      ctx.translate(cx,cy);
+      ctx.transform(1,slope,0,1,0,0);
+      ctx.scale(Math.max(1,w-2)/2,Math.max(1,(h-2)/2));
+      ctx.globalAlpha = emissivePass ? Math.min(1, intensity * (door ? .78 : fire ? 1.15 : .95)) : intensity;
+      const glow = door ? ctx.createLinearGradient(0,-1,0,1) :
+        ctx.createRadialGradient(0,.12,0,0,0,fire ? 1 : 1.46);
+      if (door) {
+        // Backlit interiors remain dark at the lintel. The brightest band meets the step.
+        glow.addColorStop(0,'#9c4b2016');
+        glow.addColorStop(.55,'#e88c395c');
+        glow.addColorStop(1,warm+'c4');
+      } else {
+        glow.addColorStop(0,fire ? '#fff1ba' : warm+'e0');
+        glow.addColorStop(.62,fire ? '#ff993ca6' : '#ffad48a6');
+        glow.addColorStop(1,fire ? '#ff751000' : '#b85b2232');
+      }
+      ctx.fillStyle = glow;
+      ctx.fillRect(-1,-1,2,2);
+      if (!fire && !emissivePass) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = '#ffb35138';
+        ctx.fillRect(-1,1-2/Math.max(2,h-2),2,2/Math.max(2,h-2));
+      }
+      ctx.restore();
+    };
+    paintPane(c, false);
+    if (emissiveCtx) paintPane(emissiveCtx, true);
     const corePunch = door ? Math.min(1, intensity * .68) : fire ? Math.min(1, intensity * 1.1) : Math.min(1, intensity * 1.18);
     const halo = fire ? intensity * (forge ? .3 : .24) : door ? intensity * .08 : intensity * (thrifty ? .19 : .16);
     emitters.push({
@@ -133,28 +139,28 @@ export function drawBuildingWindowLights(
       color: forge ? '#ff9d42' : warm,
       aspect: door ? .6 : undefined,
       coreAlpha: corePunch,
-      haloAlpha: halo,
+      haloAlpha: Math.min(1, halo * bounceBoost),
       kind: fire ? 'lantern' : 'window',
     });
     if (forge) {
       // Warm hearth bounce lighting the anvil and timber smithy interior.
       emitters.push({
         x: cx - 12, y: cy + 20, radius: 68, aspect: .48, color: '#ff9436',
-        coreAlpha: Math.min(1, intensity * .68), haloAlpha: intensity * .22, kind: 'lantern',
+        coreAlpha: Math.min(1, intensity * .68), haloAlpha: Math.min(1, intensity * .22 * bounceBoost), kind: 'lantern',
       });
     }
     if (door || (thrifty && !fire) || (!fire && dim >= .7 && w >= 10 && pane.y > img.height * .52)) {
       emitters.push({
         x: cx, y: cy + (door ? h * .55 + 4 : h * .5 + 22),
-        radius: door ? w * .86 + 13 : thrifty ? w * 1.15 + 14 : w + 10,
+        radius: (door ? w * .86 + 13 : thrifty ? w * 1.15 + 14 : w + 10) * (bounceBoost > 1 ? 1.16 : 1),
         aspect: .24, color: '#ffb456',
         coreAlpha: Math.min(1, intensity * (door ? .66 : thrifty ? .46 : .28)),
-        haloAlpha: intensity * (door ? .26 : thrifty ? .16 : .11),
+        haloAlpha: Math.min(1, intensity * (door ? .26 : thrifty ? .16 : .11) * bounceBoost),
         kind: 'window',
       });
     }
     if (door && porchLamp && pane===defs.find(d=>d.face==='D')) {
-      emitters.push({x:cx-w*.4,y:cy-h*.43,radius:36,color:'#ffbc58',coreAlpha:.76*gain,haloAlpha:.28*gain,kind:'lantern'});
+      emitters.push({x:cx-w*.4,y:cy-h*.43,radius:36,color:'#ffbc58',coreAlpha:.76*gain,haloAlpha:.28*gain*bounceBoost,kind:'lantern'});
     }
   }
 }
